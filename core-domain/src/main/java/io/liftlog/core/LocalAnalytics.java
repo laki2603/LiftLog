@@ -46,7 +46,7 @@ public final class LocalAnalytics implements AnalyticsEngine {
         }
         var rows=history.values().stream().filter(x->x.sets>0).map(x->new WorkoutSummary.ExerciseProgress(x.name,x.muscle,x.sets,x.reps,x.volume,x.max,x.bestReps,x.est,x.previous,java.util.Collections.unmodifiableList(new java.util.ArrayList<>(x.points)))).collect(java.util.stream.Collectors.toList());
         var days=volumes.entrySet().stream().map(e->new WorkoutSummary.DayVolume(e.getKey(),e.getValue())).collect(java.util.stream.Collectors.toList());
-        return new WorkoutSummary(from,to,sessions,sets,reps,volume,duration/60000,Collections.unmodifiableMap(muscles),rows,days);
+        return new WorkoutSummary(from,to,sessions,sets,reps,volume,duration/60000,Collections.unmodifiableMap(muscles),rows,days,new AdvancedAnalytics(zone).analyze(sorted,from,to));
     }
     private static final class MutableExercise {
         final String name,muscle; int sets,reps,bestReps;double volume,max;Double est,previous;

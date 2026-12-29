@@ -16,7 +16,7 @@ cd LiftLog
 
 4. Open your repo in GitHub. Go to **Actions → Android APK**. A push to main should start it. If needed click **Run workflow**.
 5. Expand the run and check the build logs. After the build step passes, download **LiftLog-debug-APK** in Artifacts.
-6. Extract the downloaded artifact ZIP, which contains `android-app-debug.apk`. Transfer that APK to your Android phone and open it with Files. Choose Install, authorizing the installation source if the OS asks. Only install binaries built from your own reviewed source. Re-disable unknown-source permission afterwards.
+6. Extract the downloaded artifact ZIP, which contains `LiftLog.apk`. Transfer that APK to your Android phone and open it with Files. Choose Install, authorizing the installation source if the OS asks. Only install binaries built from your own reviewed source. Re-disable unknown-source permission afterwards.
 7. Open LiftLog. Start a workout, add a set, mark it complete, and test voice and timer. No backend or AI subscription is required.
 8. If install or build fails, send the exact failed step / Gradle error / Android error and phone model. Do not uninstall the app without exporting a workout backup.
 
@@ -37,7 +37,7 @@ Choose a strong password and back up the keystore and passwords offline. Do not 
 - LIFTLOG_KEY_ALIAS — liftlog
 - LIFTLOG_KEY_PASSWORD — key password (could be the store password depending on keystore type)
 
-Run **Actions → Signed personal release → Run workflow**. The workflow signs and verifies the APK and returns the artifact **LiftLog-signed-personal-APK**. It is manual-only, not invoked automatically on every push. Inspect your workflow before putting signing credentials in GitHub secrets; keep workflow write permissions restricted. Alternatively sign the APK locally in Android Studio and keep keys off GitHub completely.
+Run **Actions → Signed personal release → Run workflow**. The workflow signs and verifies `LiftLog.apk` and returns the artifact **LiftLog-signed-personal-APK**. It is manual-only, not invoked automatically on every push. Inspect your workflow before putting signing credentials in GitHub secrets; keep workflow write permissions restricted. Alternatively sign the APK locally in Android Studio and keep keys off GitHub completely.
 
 If a debug-signed APK is already installed, export workout JSON and any reports before uninstalling it, then install the personal signed APK and import your workout JSON. Future signed builds must retain the same application ID, same signing key, and increment versionCode. Update Room migrations when schemas change. No app store is required for personal installation; device verification/install restrictions may vary by location, OS and device management.
 
@@ -56,9 +56,9 @@ For release signing in Android Studio, choose **Build → Generate Signed Bundle
 
 ## What is verified
 
-- Locally compiled and ran 44 Java domain checks (including voice example, individual sets, analytics, timer and validation).
+- Locally compiled and ran 68 Java domain checks (including voice example, individual sets, analytics, timer and validation).
 - Config XML/YAML parsed, and Java source syntax checked.
-- GitHub CI resolved dependencies, built the debug APK, compiled the instrumentation-test APK, and successfully built and tested the Java/PostgreSQL backend.
+- The previous release passed Android and backend CI. Check the latest Android and backend build for 2.0; live plan authentication and inference are not yet verified.
 - Android lint flagged an API-27 theme attribute in the first successful APK build; this attribute was removed from the base theme in the next revision. Check the latest workflow status.
 - Emulator and handset acceptance have not been run; use the device acceptance checklist before daily use.
 

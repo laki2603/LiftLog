@@ -26,6 +26,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     private val alarm:TimerAlert=dependencies.timerAlert
     private val cloudSettings=CloudSettings(app)
     private val queue=Mutex()
+    private val plan=dependencies.plan
     var workouts by mutableStateOf<List<Workout>>(emptyList());private set
     var reports by mutableStateOf<List<ReportRow>>(emptyList());private set
     var measurements by mutableStateOf<List<MeasurementRow>>(emptyList());private set
@@ -46,12 +47,69 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     var cloudUrl by mutableStateOf(cloudSettings.url);private set
     var connected by mutableStateOf(cloudSettings.token()!=null);private set
     var rangeDays by mutableIntStateOf(30)
+    var aiMode by mutableStateOf(prefs.getString("ai_mode","Offline (Java)")?:"Offline (Java)");private set
+    var planAccounts by mutableStateOf<List<ChatGptAccount>>(emptyList());private set
+    var planAccount by mutableStateOf<ChatGptAccount?>(null);private set
+    var planModels by mutableStateOf<List<PlanModel>>(emptyList());private set
+    var planModel by mutableStateOf<String?>(null);private set
+    var planBusy by mutableStateOf(false);private set
+    var planWelcome by mutableStateOf(false);private set
+    var planPending by mutableStateOf(false);private set
+    fun setAiMode(mode:String){aiMode=mode;prefs.edit().putString("ai_mode",mode).apply()}
+    fun selectPlanModel(slug:String){if(planModels.any{it.slug==slug})planModel=slug}
+    fun dismissPlanWelcome(){planWelcome=false;prefs.edit().putBoolean("plan_welcome",true).apply()}
+    private suspend fun reloadPlan(){
+        val info=withContext(Dispatchers.IO){Triple(plan.accounts(),plan.selected(),plan.hasPendingRegistration)}
+        planAccounts=info.first;planAccount=info.second;planPending=info.third
+    }
+    private fun planJob(block:suspend ()->Unit){
+        if(planBusy)return
+        planBusy=true
+        viewModelScope.launch{
+            try {block()}catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){message=if(e is IllegalStateException||e is IllegalArgumentException)e.message?:"ChatGPT operation failed" else "ChatGPT operation failed. Try browser mode."}
+            finally{planBusy=false}
+        }
+    }
+    private suspend fun loadPlanModels(){
+        planModels=withContext(Dispatchers.IO){plan.models()};planModel=planModels.firstOrNull()?.slug
+        if(planModels.isEmpty())message="No eligible ChatGPT models are currently available."
+    }
+    fun connectPlan(clientId:String?,openBrowser:(String)->Unit)=planJob{
+        try{
+            plan.signIn(clientId,openBrowser)
+            reloadPlan()
+            setAiMode("ChatGPT plan")
+            if(!prefs.getBoolean("plan_welcome",false))planWelcome=true
+            planModels=emptyList();planModel=null
+            loadPlanModels()
+            message="ChatGPT plan connected. Choose a model to create a report."
+        }finally{reloadPlan()}
+    }
+    fun choosePlanAccount(clientId:String)=planJob{
+        withContext(Dispatchers.IO){plan.select(clientId)};reloadPlan();planModels=emptyList();planModel=null
+        if(planAccount?.connected==true)loadPlanModels()
+    }
+    fun refreshPlanModels()=planJob{loadPlanModels()}
+    fun signOutPlan()=planJob{
+        val revoked=withContext(Dispatchers.IO){plan.signOut()}
+        reloadPlan();planModels=emptyList();planModel=null
+        message=if(revoked)"ChatGPT signed out. Workout data retained." else "Local sign-out complete. Confirm revocation in Manage usage."
+    }
+    fun planReport(input:WorkoutSummary)=planJob{
+        val model=planModel?:error("Load and select a ChatGPT model first")
+        val result=withContext(Dispatchers.IO){ReportService(plan.reportProvider(model)).analyze(input)}
+        // Serialize report persistence with other local database work.
+        queue.withLock{storeReport(result)}
+        message="ChatGPT report saved"
+    }
     val active:Workout? get()=workouts.firstOrNull{it.id()==activeId}
     val catalog:List<ExerciseCatalog.Entry> get()=ExerciseCatalog.standard().entries()+custom.map{ExerciseCatalog.Entry(it.muscle,it.name,listOf(it.name.lowercase()))}
     init{job {
         reload()
         activeId=workouts.firstOrNull{!it.finished()}?.id()
         selectedExerciseId=active?.exercises()?.lastOrNull()?.id()
+        try{reloadPlan()}catch(_:Exception){message="ChatGPT connection storage unavailable; offline logging is unaffected."}
     }}
     private suspend fun reload(){
         val data=withContext(Dispatchers.IO){repo.list()}
@@ -171,7 +229,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     fun prompt()=ReportPrompt.compose(summary())
     private suspend fun storeReport(r:AnalysisReport){withContext(Dispatchers.IO){repo.saveReport(ReportRow(UUID.randomUUID().toString(),r.provider(),r.createdAt(),r.content()))};reload()}
     fun localReport()=job{storeReport(ReportService(localProvider).analyze(summary()));message="Offline report saved"}
-    fun importReport(text:String)=job{storeReport(AnalysisReport("Imported AI report",System.currentTimeMillis(),text.trim()));message="Report saved"}
+    fun importReport(text:String,provider:String="Imported AI report")=job{require(provider in setOf("Imported AI report","Imported ChatGPT report","Imported Gemini report"));storeReport(AnalysisReport(provider,System.currentTimeMillis(),text.trim()));message="Report saved"}
     fun deleteReport(id:String)=job{withContext(Dispatchers.IO){repo.deleteReport(id)};reload()}
     fun addMeasurement(weight:Double?,waist:Double?,notes:String)=job{
         require(weight!=null||waist!=null){"Enter a weight or measurement"}

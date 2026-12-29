@@ -99,7 +99,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object,description: 'WorkoutSummary record: fromInclusive, toExclusive, workouts, sets, reps, volumeKg, durationMinutes, muscleSets, exercises, days'}
+            schema: {type: object,description: 'WorkoutSummary record: fromInclusive, toExclusive, workouts, sets, reps, volumeKg, durationMinutes, muscleSets, exercises, days, optional insights (period stats, weeks, non-warm-up muscle counts, matched-rep trends)'}
       responses:
         '200': {description: AnalysisReport record}
         '429': {description: Daily provider allowance exhausted}

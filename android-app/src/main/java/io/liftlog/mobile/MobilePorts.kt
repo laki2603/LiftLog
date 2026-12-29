@@ -23,11 +23,11 @@ interface SyncLocalStore{
     fun acknowledge(id:String,version:Long,updatedAt:Long)
     fun acceptRemote(workout:Workout,version:Long,deleted:Boolean):Boolean
 }
-data class MobileDependencies(val store:MobileStore,val syncStore:SyncLocalStore,val timerAlert:TimerAlert){
+data class MobileDependencies(val store:MobileStore,val syncStore:SyncLocalStore,val timerAlert:TimerAlert,val plan:PlanConnection){
     companion object {
         fun create(context:Context):MobileDependencies{
             val repository=RoomWorkoutRepository(LiftLogDb.get(context))
-            return MobileDependencies(repository,repository,AndroidTimerAlert(context))
+            return MobileDependencies(repository,repository,AndroidTimerAlert(context),ChatGptPlan(context.applicationContext))
         }
     }
 }

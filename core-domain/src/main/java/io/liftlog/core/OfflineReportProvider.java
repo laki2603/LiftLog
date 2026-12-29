@@ -25,6 +25,7 @@ public final class OfflineReportProvider implements AiProvider {
                 if(e.previousBestWeight()!=null&&e.maxWeight()>e.previousBestWeight()) b.append(" New highest recorded external load in this comparison.");
                 b.append("\n");
             }
+            b.append(InsightsText.render(s.insights()));
             b.append("\nNext: review training distribution against your goals and compare like-for-like sets over multiple sessions.");
         }
         return new AnalysisReport(name(),clock.epochMillis(),b.toString());

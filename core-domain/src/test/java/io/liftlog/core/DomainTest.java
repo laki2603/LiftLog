@@ -37,6 +37,29 @@ class DomainTest {
         assertEquals(60000,paused.left(NOW+200000));
         assertEquals(90000,paused.extend(30,NOW+200000).left(NOW+500000));
     }
+    @Test void alignedPeriodAndExactReps(){
+        var zone=ZoneId.of("Asia/Kolkata");
+        long day=86400000L;
+        long from=java.time.LocalDate.of(2026,1,5).atStartOfDay(zone).toInstant().toEpochMilli();
+        var rows=new java.util.ArrayList<Workout>();
+        for(int i=-1;i<4;i++){
+            long time=from+i*7*day;
+            var ed=new WorkoutEditor(()->time);
+            var w=ed.addExercise(ed.start("Chest"),"Chest","Bench Press",3,8,20.0,90,"MANUAL");
+            var id=w.exercises().get(0).id();
+            w=ed.updateSet(w,id,1,20.0,8,true,"MANUAL","WORKING",2);
+            w=ed.updateSet(w,id,2,60.0,8,true,"MANUAL","WARMUP",0);
+            rows.add(w);
+        }
+        var a=new LocalAnalytics(zone).summarize(rows,from,from+28*day).insights();
+        assertEquals(4,a.current().sessions());
+        assertEquals(1,a.previous().sessions());
+        assertEquals(8,a.current().completedSets());
+        assertEquals(4,a.current().rirSamples());
+        assertEquals(2.0,a.current().averageRir());
+        assertEquals(20.0,a.trends().get(0).latestLoad());
+        assertTrue(a.trends().get(0).flatRecentLoad());
+    }
     @Test void providerCanBeReplacedWithoutChangingService(){
         var summary=new LocalAnalytics(ZoneId.of("UTC")).summarize(List.of(),NOW-1,NOW+1);
         AiProvider adapter=new AiProvider(){

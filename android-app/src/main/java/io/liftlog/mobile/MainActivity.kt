@@ -348,7 +348,8 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
 }
 @Composable private fun ProgressScreen(vm:LiftLogViewModel,onPdf:(String)->Unit,onPng:()->Unit){
     val context=LocalContext.current
-    val s=vm.summary()
+    val s=remember(vm.workouts,vm.rangeDays,LocalDate.now()){vm.summary()}
+    var confirmPlan by remember{mutableStateOf<WorkoutSummary?>(null)}
     var paste by remember{mutableStateOf(false)};var pasted by remember{mutableStateOf("")};var confirmRemote by remember{mutableStateOf(false)}
     var measure by remember{mutableStateOf(false)};var bw by remember{mutableStateOf("")};var waist by remember{mutableStateOf("")}
     var focused by remember{mutableStateOf("")}
@@ -367,6 +368,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.25f))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){Metric("Volume (kg-reps)",fmt(s.volumeKg()),Modifier.weight(1f));Metric("Training time","${s.durationMinutes()}m",Modifier.weight(1f))}
         }}
+        s.insights()?.let{a->item{AdvancedProgressPanel(a)}}
         item{Panel{
             SectionTitle("Volume by training day")
             if(s.days().isEmpty())Text("Complete a set to see your volume chart.",color=MaterialTheme.colorScheme.onSurfaceVariant) else {
@@ -376,7 +378,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             }
         }}
         item{Panel{
-            SectionTitle("Muscle distribution")
+            SectionTitle("Muscle distribution • all completed sets")
             val total=s.muscleSets().values.sum().coerceAtLeast(1)
             if(s.muscleSets().isEmpty())Text("No completed sets.")
             s.muscleSets().entries.sortedByDescending{it.value}.forEach{(m,n)->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(m);Text("$n sets")};LinearProgressIndicator(progress={n.toFloat()/total},Modifier.fillMaxWidth().height(9.dp))}
@@ -389,20 +391,59 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                 DropdownChoice("Exercise",selected,names){focused=it}
                 val e=s.exercises()[names.indexOf(selected)]
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){Metric("Top load",fmt(e.maxWeight())+" kg",Modifier.weight(1f));Metric("Reps at top",e.bestRepsAtMax().toString(),Modifier.weight(1f))}
-                if(e.estimated1Rm()!=null)Text("Estimated 1RM: ${fmt(e.estimated1Rm()!!)} kg (Epley, comparable working sets up to 10 reps)",style=MaterialTheme.typography.bodySmall)
+                if(e.estimated1Rm()!=null)Text("Estimated 1RM: ${fmt(e.estimated1Rm()!!)} kg (Epley, non-warm-up sets up to 10 reps)",style=MaterialTheme.typography.bodySmall)
                 if(e.previousBestWeight()!=null&&e.maxWeight()>e.previousBestWeight()!!)Text("New highest load in this period",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
-                if(e.points().size>=2){ChartLine(e.points().map{it.weight()});Text("Session maximum external load; compare repetitions and technique.",style=MaterialTheme.typography.bodySmall)}
-                else Text("Add more comparable sessions to see the trend.",style=MaterialTheme.typography.bodySmall)
+                if(e.points().size>=2){ChartLine(e.points().map{it.weight()});Text("Session maximum external load; equally spaced recorded sessions. Compare repetitions and technique.",style=MaterialTheme.typography.bodySmall)}
+                s.insights()?.trends()?.firstOrNull{it.name().equals(e.name(),true)&&it.muscle().equals(e.muscle(),true)}?.let{t->
+                    HorizontalDivider()
+                    Text("Matched ${t.matchedReps()} repetitions • ${t.sessions()} working-set sessions",fontWeight=FontWeight.Bold)
+                    Text("${fmt(t.firstLoad())} → ${fmt(t.latestLoad())} kg")
+                    t.lastThreeAverage()?.let{Text("Last 3 matched-session mean: ${fmt(it)} kg")}
+                    t.priorThreeAverage()?.let{Text("Prior 3 mean: ${fmt(it)} kg")}
+                    if(t.flatRecentLoad())Text("Recent 4 matched loads stayed within 1% across at least 14 days. Review context; not proof of a strength plateau.",style=MaterialTheme.typography.bodySmall)
+                    Text("Load at the same rep count is a strength proxy; effort and technique are not controlled.",style=MaterialTheme.typography.bodySmall)
+                }
+                if(e.points().size<2)Text("Add more comparable sessions to see the trend.",style=MaterialTheme.typography.bodySmall)
             }
         }}
         item{Panel{
-            SectionTitle("AI report")
-            Text("Review verified statistics. Local reports are unlimited and free.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({vm.localReport()},Modifier.fillMaxWidth()){Text("Generate offline analysis")}
-            listOf(ChatGptHandoff(),GeminiHandoff()).forEach{provider->OutlinedButton({copyPrompt(provider)},Modifier.fillMaxWidth()){Text("Copy summary & open ${provider.label()}")}}
+            SectionTitle("Analysis provider")
+            val modes=if(vm.connected)listOf("Offline (Java)","ChatGPT plan","Gemini (browser)","ChatGPT (browser)","Configured backend") else listOf("Offline (Java)","ChatGPT plan","Gemini (browser)","ChatGPT (browser)")
+            val mode=vm.aiMode.takeIf{it in modes}?:modes.first()
+            DropdownChoice("Generate report using",mode,modes){vm.setAiMode(it)}
+            when(mode){
+                "Offline (Java)"->{
+                    Text("Verified workout statistics and rule-based insights, unlimited and offline.",style=MaterialTheme.typography.bodyMedium)
+                    Button({vm.localReport()},Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Generate offline analysis")}
+                }
+                "ChatGPT plan"->{
+                    PlanAccountControls(vm)
+                    if(vm.planAccount?.connected==true){
+                        Text("Using ChatGPT plan • eligible usage counts against your plan or available credits.",style=MaterialTheme.typography.bodySmall)
+                        val labels=vm.planModels.map{it.label+" ("+it.slug+")"}
+                        if(labels.isNotEmpty()){
+                            val selected=vm.planModels.indexOfFirst{it.slug==vm.planModel}.coerceAtLeast(0)
+                            DropdownChoice("Model",labels[selected],labels){value->vm.selectPlanModel(vm.planModels[labels.indexOf(value)].slug)}
+                        }
+                        Button({confirmPlan=s},Modifier.fillMaxWidth(),enabled=vm.planModel!=null&&!vm.planBusy&&s.sets()>0){Text("Generate with ChatGPT")}
+                    }
+                    OutlinedButton({copyPrompt(ChatGptHandoff())},Modifier.fillMaxWidth()){Text("Use ChatGPT browser instead")}
+                }
+                "Gemini (browser)"->{
+                    Text("Use your Google email in the official Gemini chat. Consumer Google sign-in does not authorize an embedded Gemini API. Paste the summary there, then paste the answer back.",style=MaterialTheme.typography.bodyMedium)
+                    Button({copyPrompt(GeminiHandoff())},Modifier.fillMaxWidth()){Text("Copy summary & open Gemini")}
+                }
+                "ChatGPT (browser)"->{
+                    Text("Use your signed-in account in the official ChatGPT chat, then paste the answer back.",style=MaterialTheme.typography.bodyMedium)
+                    Button({copyPrompt(ChatGptHandoff())},Modifier.fillMaxWidth()){Text("Copy summary & open ChatGPT")}
+                }
+                "Configured backend"->{
+                    Text("Use the provider configured on your HTTPS server. API billing and quota depend on that configuration.",style=MaterialTheme.typography.bodyMedium)
+                    Button({confirmRemote=true},Modifier.fillMaxWidth()){Text("Generate via backend")}
+                }
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton({copyPrompt(null)},Modifier.weight(1f)){Text("Copy prompt")};OutlinedButton({paste=true},Modifier.weight(1f)){Text("Paste report")}}
-            if(vm.connected)OutlinedButton({confirmRemote=true},Modifier.fillMaxWidth()){Text("Generate via backend")}
-            Text("External sharing is optional. Automatic ChatGPT-plan inference is not enabled.",style=MaterialTheme.typography.bodySmall)
+            Text("External AI is optional. Only the summary (exercise names, date range and aggregate statistics) is shared when you request it. No automatic paid fallback.",style=MaterialTheme.typography.bodySmall)
         }}
         if(vm.reports.isNotEmpty())item{SectionTitle("Saved reports")}
         items(vm.reports,key={it.id}){r->Panel{
@@ -417,12 +458,74 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             vm.measurements.take(10).forEach{m->Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(dateTime(m.date));Text(listOfNotNull(m.weightKg?.let{"${fmt(it)} kg"},m.waistCm?.let{"${fmt(it)} cm waist"}).joinToString(" • "),style=MaterialTheme.typography.bodySmall)};IconButton({vm.deleteMeasurement(m.id)}){Icon(Icons.Default.Delete,"Delete measurement")}}}
         }}
     }
-    if(paste)AlertDialog(onDismissRequest={paste=false},title={Text("Save analysis from AI")},text={OutlinedTextField(pasted,{pasted=it},label={Text("Paste report text")},minLines=5,modifier=Modifier.heightIn(max=300.dp))},confirmButton={Button({vm.importReport(pasted);pasted="";paste=false},enabled=pasted.isNotBlank()){Text("Save")}},dismissButton={TextButton({paste=false}){Text("Cancel")}})
+    if(paste)AlertDialog(onDismissRequest={paste=false},title={Text("Save analysis from AI")},text={OutlinedTextField(pasted,{pasted=it},label={Text("Paste report text")},minLines=5,modifier=Modifier.heightIn(max=300.dp))},confirmButton={Button({vm.importReport(pasted,when(vm.aiMode){"Gemini (browser)"->"Imported Gemini report";"ChatGPT (browser)","ChatGPT plan"->"Imported ChatGPT report";else->"Imported AI report"});pasted="";paste=false},enabled=pasted.isNotBlank()){Text("Save")}},dismissButton={TextButton({paste=false}){Text("Cancel")}})
+    confirmPlan?.let{input->AlertDialog(onDismissRequest={confirmPlan=null},title={Text("Generate with your ChatGPT plan?")},text={Text("Send the selected-period aggregated workout summary to OpenAI using the account you connected. Eligible usage is counted against your ChatGPT plan or available credits. You can manage limits in ChatGPT settings. No API-key fallback is enabled.")},confirmButton={Button({confirmPlan=null;vm.planReport(input)}){Text("Send summary")}},dismissButton={TextButton({confirmPlan=null}){Text("Cancel")}})}
     if(confirmRemote)AlertDialog(onDismissRequest={confirmRemote=false},title={Text("Share workout summary?")},text={Text("The configured backend may pass aggregate statistics to its AI provider. It does not include your notes or personal identifiers. No paid fallback is enabled by the app.")},confirmButton={Button({confirmRemote=false;vm.remoteReport()}){Text("Send summary")}},dismissButton={TextButton({confirmRemote=false}){Text("Cancel")}})
     if(measure)AlertDialog(onDismissRequest={measure=false},title={Text("Record measurement")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         OutlinedTextField(bw,{bw=it},label={Text("Body weight (kg)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
         OutlinedTextField(waist,{waist=it},label={Text("Waist (cm)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
     }},confirmButton={Button({if((bw.isNotBlank()&&bw.toDoubleOrNull()==null)||(waist.isNotBlank()&&waist.toDoubleOrNull()==null))vm.message="Enter valid numbers" else {vm.addMeasurement(bw.toDoubleOrNull(),waist.toDoubleOrNull(),"");measure=false;bw="";waist=""}}){Text("Save")}},dismissButton={TextButton({measure=false}){Text("Cancel")}})
+}
+@Composable private fun AdvancedProgressPanel(a:TrainingInsights){
+    Panel{
+        SectionTitle("Period comparison")
+        Text("Current selection vs preceding equal-length period")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Metric("Training days",a.current().activeDays().toString(),Modifier.weight(1f))
+            Metric("Previous period",a.previous().activeDays().toString(),Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Metric("Current volume",fmt(a.current().externalVolume()),Modifier.weight(1f))
+            Metric("Previous volume",fmt(a.previous().externalVolume()),Modifier.weight(1f))
+        }
+        if(a.previous().externalVolume()>0)Text(String.format(Locale.US,"Recorded external volume change: %+.1f%%",(a.current().externalVolume()/a.previous().externalVolume()-1)*100))
+        else Text("No nonzero prior logged volume; percent change unavailable.",style=MaterialTheme.typography.bodySmall)
+        Text("${a.current().nonWarmupSets()} non-warm-up sets • ${a.current().warmupSets()} warm-up sets")
+        val average=a.current().averageRir()
+        if(average!=null)Text("Mean recorded RIR: ${fmt(average)} (${a.current().rirSamples()} non-warm-up sets)")
+        else Text("No effort (RIR) values recorded.")
+        if(a.weeks().size>=2){
+            HorizontalDivider()
+            SectionTitle("Weekly volume")
+            ChartBars(a.weeks().map{it.externalVolume()})
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                Text(dateTime(a.weeks().first().monday()).substringBefore(" • "),style=MaterialTheme.typography.labelSmall)
+                Text(dateTime(a.weeks().last().monday()).substringBefore(" • "),style=MaterialTheme.typography.labelSmall)
+            }
+            Text("Calendar weeks, including weeks with zero logged volume; first/last week may be partial.",style=MaterialTheme.typography.bodySmall)
+        }
+        if(a.nonWarmupMuscleSets().isNotEmpty()){
+            HorizontalDivider()
+            SectionTitle("Non-warm-up sets by muscle")
+            val total=a.nonWarmupMuscleSets().values.sum().coerceAtLeast(1)
+            a.nonWarmupMuscleSets().entries.sortedByDescending{it.value}.forEach{(m,n)->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(m);Text("$n • "+String.format(Locale.US,"%.0f%%",100.0*n/total))}
+                LinearProgressIndicator(progress={n.toFloat()/total},Modifier.fillMaxWidth().height(7.dp))
+            }
+            Text("Distribution of logged primary muscles, not a diagnosis of imbalance.",style=MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+@Composable private fun PlanAccountControls(vm:LiftLogViewModel){
+    val context=LocalContext.current
+    fun open(url:String){try{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(_:Exception){vm.message="Could not open browser"}}
+    val account=vm.planAccount
+    Text("Connect your existing eligible ChatGPT account in the system browser. LiftLog never asks for your AI password or API key.",style=MaterialTheme.typography.bodySmall)
+    if(vm.planAccounts.isNotEmpty()&&!vm.planBusy){
+        val selected=account?.label?:vm.planAccounts.first().label
+        DropdownChoice("ChatGPT account",selected,vm.planAccounts.map{it.label}){label->vm.choosePlanAccount(vm.planAccounts.first{it.label==label}.clientId)}
+    }
+    if(account?.connected==true){
+        Text("Connected: "+account.email,color=MaterialTheme.colorScheme.primary)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton({vm.refreshPlanModels()},Modifier.weight(1f),enabled=!vm.planBusy){Text("Load models")}
+            OutlinedButton({vm.signOutPlan()},Modifier.weight(1f),enabled=!vm.planBusy){Text("Sign out")}
+        }
+    }else Button({vm.connectPlan(account?.clientId,::open)},Modifier.fillMaxWidth(),enabled=!vm.planBusy){Text("Continue with ChatGPT")}
+    if(vm.planAccounts.isNotEmpty())TextButton({vm.connectPlan(null,::open)},enabled=!vm.planBusy){Text(if(vm.planPending)"Retry pending connection" else "Add another ChatGPT account")}
+    if(vm.planBusy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Connecting or processing. After browser consent, return to LiftLog.",style=MaterialTheme.typography.bodySmall)}
+    TextButton({open("https://chatgpt.com/settings/usage")}){Text("Manage usage")}
+    if(vm.planWelcome)AlertDialog(onDismissRequest={vm.dismissPlanWelcome()},title={Text("Using your ChatGPT plan")},text={Text("Eligible LiftLog requests use your ChatGPT plan or available credits. Review limits in Manage usage. Your workout data remains local until you choose to generate a report.")},confirmButton={Button({vm.dismissPlanWelcome()}){Text("Got it")}})
 }
 @Composable private fun ChartBars(data:List<Double>){
     val c=MaterialTheme.colorScheme
@@ -473,7 +576,8 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                 Button({vm.connect(url.trim(),user,pass);pass=""},Modifier.fillMaxWidth(),enabled=url.startsWith("https://")&&pass.isNotBlank()&&!vm.busy){Text("Connect backend")}
             }
         }}
-        item{Panel{SectionTitle("About LiftLog");Text("Version 1.0 • Java domain • Offline first");Text("No mandatory subscription. AI sharing and optional server costs depend on the configured provider.",style=MaterialTheme.typography.bodySmall)}}
+        item{Panel{SectionTitle("AI account");PlanAccountControls(vm)}}
+        item{Panel{SectionTitle("About LiftLog");Text("Version 2.0 • Java domain • Offline first");Text("No mandatory subscription. AI sharing and optional server costs depend on the configured provider.",style=MaterialTheme.typography.bodySmall)}}
     }
     if(custom)AlertDialog(onDismissRequest={custom=false},title={Text("Custom exercise")},text={Column{DropdownChoice("Muscle",group,muscles){group=it};OutlinedTextField(name,{name=it},label={Text("Exercise name")})}},confirmButton={Button({vm.addCustom(group,name);custom=false;name=""},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton({custom=false}){Text("Cancel")}})
     if(confirmSync)AlertDialog(onDismissRequest={confirmSync=false},title={Text("Sync workout history?")},text={Text("Your workout records and notes will be sent to the configured backend. Conflicting changes are kept locally and reported.")},confirmButton={Button({confirmSync=false;vm.sync()}){Text("Sync")}},dismissButton={TextButton({confirmSync=false}){Text("Cancel")}})

@@ -18,6 +18,19 @@ class ReportController {
     ReportController(ReportService reports,JdbcTemplate db,@Value("${app.ai.provider}")String provider,@Value("${app.ai.daily-limit}")int limit){this.reports=reports;this.db=db;this.provider=provider;this.limit=Math.max(0,Math.min(limit,100));}
     @PostMapping AnalysisReport report(Principal p,@RequestBody WorkoutSummary s){
         if(s.fromInclusive()>=s.toExclusive()||s.sets()<0||s.reps()<0||s.workouts()<0||!Double.isFinite(s.volumeKg())||s.volumeKg()<0||s.exercises()==null||s.muscleSets()==null||s.days()==null||s.exercises().size()>500||s.days().size()>3660)throw new IllegalArgumentException("Invalid summary");
+        var a=s.insights();
+        if(a!=null){
+            if(a.previousFromInclusive()>=s.fromInclusive()||a.current()==null||a.previous()==null||
+               a.weeks().size()>531||a.trends().size()>500||
+               a.nonWarmupMuscleSets().size()>500||a.previousNonWarmupMuscleSets().size()>500)
+                throw new IllegalArgumentException("Invalid advanced summary");
+            for(var pz:java.util.List.of(a.current(),a.previous())){
+                if(pz.sessions()<0||pz.activeDays()<0||pz.completedSets()<0||pz.nonWarmupSets()<0||pz.warmupSets()<0||
+                   pz.rirSamples()<0||!Double.isFinite(pz.externalVolume())||pz.externalVolume()<0||
+                   (pz.averageRir()!=null&&(!Double.isFinite(pz.averageRir())||pz.averageRir()<0||pz.averageRir()>10)))
+                    throw new IllegalArgumentException("Invalid period statistics");
+            }
+        }
         if(ReportPrompt.compose(s).length()>100_000)throw new IllegalArgumentException("Report input too large");
         if(!"offline".equals(provider)){
             if(limit==0)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"External reports disabled");

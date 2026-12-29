@@ -42,6 +42,34 @@ public class CoreSmoke {
     reject(()->ed.finish(ed.start("empty")));
     reject(()->analytics.summarize(List.of(),10,5));
     reject(()->new WorkoutSet("x",1,3,null,2,now,"VOICE","WORKING",null));
+    long day=86400000L;
+    long from=java.time.LocalDate.of(2026,1,5).atStartOfDay(ZoneId.of("Asia/Kolkata")).toInstant().toEpochMilli();
+    var data=new ArrayList<Workout>();
+    data.add(fixture(from-2*day,10,8));
+    int[] offsets={0,3,7,14,18,21};
+    double[] loads={15,18,20,20,20,20};
+    for(int i=0;i<offsets.length;i++)data.add(fixture(from+offsets[i]*day,loads[i],8));
+    var a=analytics.summarize(data,from,from+28*day).insights();
+    eq(a.previousFromInclusive(),from-28*day);
+    eq(a.previous().sessions(),1);eq(a.current().sessions(),6);eq(a.current().activeDays(),6);
+    eq(a.current().completedSets(),18);eq(a.current().nonWarmupSets(),12);eq(a.current().warmupSets(),6);
+    eq(a.current().rirSamples(),6);eq(a.current().averageRir(),2.0);
+    eq(a.nonWarmupMuscleSets().get("Chest"),12);eq(a.previousNonWarmupMuscleSets().get("Chest"),2);
+    eq(a.weeks().size(),4);eq(a.weeks().get(0).sessions(),2);yes(!a.weeks().get(0).partial());
+    var trend=a.trends().get(0);eq(trend.matchedReps(),8);eq(trend.sessions(),6);
+    eq(trend.firstLoad(),15.0);eq(trend.latestLoad(),20.0);eq(trend.lastThreeAverage(),20.0);yes(Math.abs(trend.priorThreeAverage()-53.0/3)<0.00001);yes(trend.flatRecentLoad());
+    var gap=analytics.summarize(List.of(fixture(from,10,8),fixture(from+21*day,30,6)),from,from+28*day).insights();
+    eq(gap.weeks().get(1).externalVolume(),0.0);yes(gap.trends().isEmpty());
+    eq(analytics.summarize(data,from+day,from+28*day).insights().weeks().get(0).partial(),true);
     System.out.println("PASS: "+checks+" Java domain checks");
+  }
+  static Workout fixture(long date,double load,int reps){
+    var ed=new WorkoutEditor(()->date);
+    var w=ed.addExercise(ed.start("Chest"),"Chest","Bench Press",4,reps,load,90,"MANUAL");
+    var id=w.exercises().get(0).id();
+    w=ed.updateSet(w,id,1,load,reps,true,"MANUAL","WORKING",2);
+    w=ed.updateSet(w,id,2,50.0,reps,true,"MANUAL","WARMUP",0);
+    w=ed.updateSet(w,id,3,35.0,reps,true,"MANUAL","DROP",null);
+    return w;
   }
 }

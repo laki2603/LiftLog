@@ -34,8 +34,10 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$LIFTLOG_KEYSTORE_PATH"
           gradle --no-daemon :core-domain:test :android-app:assembleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android-app/build/outputs/apk/release/android-app-release.apk
+      - name: Name signed APK
+        run: cp android-app/build/outputs/apk/release/android-app-release.apk LiftLog.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LiftLog-signed-personal-APK
-          path: android-app/build/outputs/apk/release/android-app-release.apk
+          path: LiftLog.apk
           if-no-files-found: error

@@ -1,16 +1,16 @@
 # LiftLog — offline-first workout tracker
 
-LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. This is an initial test release; real-phone acceptance and stable personal release signing remain to be completed.
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.0 is a personal test release; real-phone acceptance and stable personal release signing remain to be completed.
 
 ## Quick start
 
 1. Clone the project from [GitHub](https://github.com/laki2603/LiftLog) or download its source as a ZIP.
 2. Run **Actions → Android APK**. The workflow installs the SDK and Gradle, runs Java tests, compiles and uploads the debug APK, compiles the instrumentation-test APK, then runs lint.
-3. Download **LiftLog-debug-APK** from the successful build's Artifacts. Extract its ZIP, transfer `android-app-debug.apk` to an Android 8+ phone, and install from Files. Android may request permission for that specific installation source.
+3. Download **LiftLog-debug-APK** from the successful build's Artifacts. Extract its ZIP, transfer `LiftLog.apk` to an Android 8+ phone, and install from Files. Android may request permission for that specific installation source.
 4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
 5. Use a stable personal signing key for long-term updates. See [installation and release guide](docs/INSTALL.md).
 
-**Build status:** 44 local Java domain assertions passed. [Android build #3](https://github.com/laki2603/LiftLog/actions/runs/52548955691) compiled and uploaded the debug APK and compiled instrumentation tests; lint then flagged an API-27 theme attribute, removed in the subsequent source revision. [Backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) passed Java and PostgreSQL integration tests. See [latest Android builds](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) for current verification. Device/emulator acceptance has not been run.
+**Build status:** 68 local Java domain assertions passed for 2.0. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
 
 ## Features in the source
 
@@ -21,8 +21,8 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 | Voice | Android speech recognition, English command parser, typed fallback, preview and confirmation; on-device recognition preferred when available |
 | Timers | Workout elapsed clock; customizable rest timer, pause/resume/reset/extend, restore state, auto rest, notification alarm |
 | History | Search sessions by workout or exercise, edit, repeat, delete |
-| Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, comparisons to previous period, body weight/waist |
-| AI | Local Java reports, summary prompt export to ChatGPT/Gemini, paste/save external response, optional Spring AI Gemini adapter |
+| Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, equal-length period comparisons, calendar-week volume, non-warm-up muscle distribution, recorded RIR, matched-rep trends and cautious flat-load observations, body weight/waist |
+| AI | Local Java reports, opt-in ChatGPT plan account connection, summary prompt export to ChatGPT/Gemini, paste/save external response, optional Spring AI Gemini adapter |
 | Exports | Completed/planned workout JSON backup and restore, CSV, report PDF, volume graph PNG |
 | Optional backend | Authenticated personal sync over HTTPS, optimistic aggregate version, retry operation IDs, conflict protects local records, Spring Security JWT, Flyway/PostgreSQL, configurable report provider |
 | Quality setup | Java smoke checks and JUnit, Room instrumentation test, backend PostgreSQL test, CI APK/server workflows, stable signing workflow |
@@ -43,9 +43,9 @@ English recognition depends on device service availability. If on-device speech 
 ## AI without additional billing
 
 - **Default:** unlimited local deterministic analytics. The app counts completed sets and does not estimate unrecorded data.
-- **ChatGPT Plus:** tap *Copy summary & open ChatGPT*, paste the generated prompt in your existing account, and paste the response back. This manual flow does not use the separately billed API. Consumer chat limits apply.
-- **Gemini:** similar manual flow; optional developer API adapter in the backend. Keep an eligible free-only API project without paid billing. Free quotas and eligibility may change.
-- **Automatic ChatGPT plan inference:** not implemented or verified. Official Sign in with ChatGPT plan access is conditional on integration eligibility. Do not use unofficial cookies, account credentials, or session scraping. Add an authorized adapter after validating the official OAuth/Responses API flow and terms.
+- **ChatGPT browser:** tap *Copy summary & open ChatGPT*, paste the generated prompt in your existing account, and paste the response back. This manual flow does not use the separately billed API. Consumer chat limits apply.
+- **Gemini:** use your Google account in the official consumer chat via the manual handoff; consumer email sign-in cannot authorize embedded developer API inference. An optional developer API adapter in the backend is available. Keep an eligible free-only API project without paid billing. Free quotas and eligibility may change.
+- **ChatGPT plan (experimental):** select ChatGPT plan and Continue with ChatGPT. For an eligible personal locally run project, the official OAuth authorization-code/PKCE flow opens the system browser, verifies signed identity and stores tokens encrypted via Android Keystore. Load eligible models and confirm each report. Usage is counted against your existing ChatGPT plan or available credits; review Manage usage. No API-key fallback or credit purchasing. Actual account eligibility, native Android loopback/browser sign-in and inference still need hands-on verification. If the connection fails, use browser mode. Do not collect passwords, cookies or consumer session tokens. Commercial or hosted deployment requires separate review of provider approval/terms.
 - The application never activates a paid fallback. External server inference is off by default and requires explicit server configuration, a per-call user action and a bounded daily request counter. A configured API key from a billing-enabled project could incur provider charges; the server cannot verify a provider's billing plan.
 - Native, deterministic charts do not require an AI image quota.
 
@@ -62,6 +62,7 @@ flowchart LR
   A --> S[WorkoutSummary]
   S --> AP[AiProvider]
   AP --> L[Offline report]
+  AP --> P[ChatGPT plan adapter]
   AP --> G[Optional backend adapter]
   S --> H[ReportHandoff]
   H --> C[ChatGPT / Gemini UI]
@@ -88,7 +89,7 @@ Version pins are explicit and intended for compatibility rather than chasing eve
 Install Android Studio (or Android SDK + JDK 21 + Gradle 8.11.1). Set Android SDK path in `local.properties` (ignored). Install SDK platform 35 and build tools 35.0.0. From project root with Gradle on PATH:
 
 ```sh
-gradle :core-domain:test :android-app:assembleDebug
+gradle :core-domain:test :android-app:testDebugUnitTest :android-app:assembleDebug
 gradle :android-app:lintDebug
 gradle :android-app:connectedDebugAndroidTest  # requires an emulator or phone via adb
 ```

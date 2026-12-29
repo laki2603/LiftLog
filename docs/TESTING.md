@@ -28,3 +28,8 @@
 Implemented source: manual, assisted, voice-preview logging, timestamps, per-set data, clock/rest timer, history, exercises/routines, offline report, chart/PNG/PDF export, CSV/JSON, measurements, optional backend JWT/sync, configurable Spring AI Gemini adapter, CI.
 
 Deferred/not validated: automatic Plus inference (official eligibility), actual Android device installation, automatic physical rep recognition, photo/media assets, full calendar view and scheduling reminders, rich plateau algorithms, AI coaching, wearable sync, actual payment integration, multiple account migration and sync resolution UI, broad commercial security review. No claims of instant production readiness.
+
+
+### Version 2 personal ChatGPT plan (manual, opt-in)
+
+On an Android device, record two workouts with comparable repetitions and inspect the chosen range, then select ChatGPT plan. Verify system browser consent, cancellation, timeout, correct signed-in email, eligible model list, confirmation before any data leaves the device, completed report stored locally, switching account, revocation/sign-out and offline fallback. Do not enter passwords in LiftLog. Check Manage usage before inference; provider plan eligibility and quota apply. Native sign-in and live inference remain unverified until device acceptance; CI only exercises local identity verification, never calls an AI provider. Gemini browser mode uses copy/paste and the user's own signed-in account.

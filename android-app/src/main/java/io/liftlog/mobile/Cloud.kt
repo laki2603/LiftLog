@@ -79,6 +79,18 @@ class CloudHttp(private val base:String,private val token:String?):CloudGateway{
     override fun report(summary:WorkoutSummary):AnalysisReport{
         fun json(e:WorkoutSummary.ExerciseProgress)=JSONObject().put("name",e.name()).put("muscle",e.muscle()).put("sets",e.sets()).put("reps",e.reps()).put("volumeKg",e.volumeKg()).put("maxWeight",e.maxWeight()).put("bestRepsAtMax",e.bestRepsAtMax()).put("estimated1Rm",e.estimated1Rm()?:JSONObject.NULL).put("previousBestWeight",e.previousBestWeight()?:JSONObject.NULL).put("points",JSONArray(e.points().map{p->JSONObject().put("date",p.date()).put("weight",p.weight()).put("reps",p.reps())}))
         val body=JSONObject().put("fromInclusive",summary.fromInclusive()).put("toExclusive",summary.toExclusive()).put("workouts",summary.workouts()).put("sets",summary.sets()).put("reps",summary.reps()).put("volumeKg",summary.volumeKg()).put("durationMinutes",summary.durationMinutes()).put("muscleSets",JSONObject(summary.muscleSets())).put("exercises",JSONArray(summary.exercises().map(::json))).put("days",JSONArray(summary.days().map{d->JSONObject().put("date",d.date()).put("volumeKg",d.volumeKg())}))
+        summary.insights()?.let{i->
+            fun period(p:TrainingInsights.PeriodStats)=JSONObject().put("sessions",p.sessions()).put("activeDays",p.activeDays()).put("completedSets",p.completedSets())
+                .put("nonWarmupSets",p.nonWarmupSets()).put("warmupSets",p.warmupSets()).put("externalVolume",p.externalVolume())
+                .put("rirSamples",p.rirSamples()).put("averageRir",p.averageRir()?:JSONObject.NULL)
+            body.put("insights",JSONObject().put("previousFromInclusive",i.previousFromInclusive())
+                .put("current",period(i.current())).put("previous",period(i.previous()))
+                .put("nonWarmupMuscleSets",JSONObject(i.nonWarmupMuscleSets())).put("previousNonWarmupMuscleSets",JSONObject(i.previousNonWarmupMuscleSets()))
+                .put("weeks",JSONArray(i.weeks().map{w->JSONObject().put("monday",w.monday()).put("sessions",w.sessions()).put("nonWarmupSets",w.nonWarmupSets()).put("externalVolume",w.externalVolume()).put("partial",w.partial())}))
+                .put("trends",JSONArray(i.trends().map{t->JSONObject().put("name",t.name()).put("muscle",t.muscle()).put("matchedReps",t.matchedReps()).put("sessions",t.sessions())
+                    .put("firstDate",t.firstDate()).put("latestDate",t.latestDate()).put("firstLoad",t.firstLoad()).put("latestLoad",t.latestLoad())
+                    .put("lastThreeAverage",t.lastThreeAverage()?:JSONObject.NULL).put("priorThreeAverage",t.priorThreeAverage()?:JSONObject.NULL).put("flatRecentLoad",t.flatRecentLoad())})))
+        }
         val result=JSONObject(successful(request("/api/v1/reports",body)))
         return AnalysisReport(result.getString("provider"),result.getLong("createdAt"),result.getString("content"))
     }
