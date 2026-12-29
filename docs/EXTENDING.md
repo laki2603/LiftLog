@@ -1,0 +1,39 @@
+# Extending LiftLog
+
+## Add an automated AI provider without changing business logic
+Implement the pure-Java contract:
+
+```java
+public interface AiProvider {
+    String name();
+    AnalysisReport generateReport(WorkoutSummary summary);
+}
+```
+
+Example new adapter in infrastructure/backend:
+```java
+final class FutureProvider implements AiProvider {
+    private final FutureClient client;
+    FutureProvider(FutureClient client) { this.client = client; }
+    public String name() { return "Future provider"; }
+    public AnalysisReport generateReport(WorkoutSummary summary) {
+        return new AnalysisReport(name(), System.currentTimeMillis(),
+            client.generate(ReportPrompt.compose(summary)));
+    }
+}
+```
+
+Register bean by key in the composition root (ReportConfiguration), set `LIFTLOG_AI_PROVIDER=future`, add provider-specific settings/secrets, and test contract. ReportService and workout business logic remain unchanged. Keep external use explicitly enabled with no paid fallback; review provider terms, costs, credentials and input/output privacy before use. 
+The app already has local AiProvider and RemoteAiProvider (server configured adapter). User-mediated ChatGPT/Gemini handoff is a different port, ReportHandoff, so no fake automated API claims. Official ChatGPT plan integration is documented at https://developers.openai.com/siwc/quickstart and requires eligibility; implement after authorization/device testing. API billing is separate.
+
+## Add voice commands
+Implement VoiceCommandParser or extend grammar; add action to VoiceCommand, handle domain mutations in SetCommandExecutor and navigation/timer actions in VM; reuse WorkoutEditor. Add parser and use-case tests. Never silently infer completion, unspecified weight or reps. Use confirmation for ambiguous or destructive inputs.
+
+## Change data store or sync
+Implement WorkoutRepository, MobileStore/SyncLocalStore interfaces and plug into MobileDependencies. Server implements WorkoutSyncPort; current adapter is PostgresSyncAdapter. Keep records immutable and treat transaction and version as adapter responsibilities. Add contract/serialization/repository tests; design migrations rather than destructive reset.
+
+## Future subscription
+UsagePolicy has no active billing. Current plan is personal free; optional external server cap configurable. Add separate EntitlementResolver and PaymentProvider contracts (don't couple domain to payment SDK), per-account plans, validated server payments/webhooks and quotas. Keep local logging and chart export independent from subscriptions. No payments are enabled now.
+
+## Code and dependency versions
+Backend Java 25, core Java 17 target (Android compatibility), Kotlin UI. Versions pinned in Gradle and Maven; update them in small verified steps and commit test results. Explicit DI preferred where manageable; optional Hilt later. Never introduce paid service or externally send data without permission.

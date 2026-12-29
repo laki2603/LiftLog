@@ -1,0 +1,481 @@
+package io.liftlog.mobile
+
+import android.Manifest
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.*
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.liftlog.core.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val lime=Color(0xFFC6F36B)
+private val darkTheme=darkColorScheme(primary=lime,onPrimary=Color(0xFF202B0D),background=Color(0xFF101511),surface=Color(0xFF171E19),surfaceVariant=Color(0xFF26302A),onSurface=Color(0xFFF1F5EF),onSurfaceVariant=Color(0xFFB0BDAF),outline=Color(0xFF526354))
+private val lightTheme=lightColorScheme(primary=Color(0xFF496B00),onPrimary=Color.White,background=Color(0xFFF5F7F1),surface=Color.White,surfaceVariant=Color(0xFFE3EBDD),onSurface=Color(0xFF182118))
+private val muscles=listOf("Chest","Back","Legs","Shoulders","Biceps","Triceps","Core","Other")
+class MainActivity:ComponentActivity(){
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge();setContent{
+        val vm:LiftLogViewModel=viewModel()
+        MaterialTheme(colorScheme=if(vm.dark)darkTheme else lightTheme){LiftLogApp(vm)}
+    }}
+}
+private fun fmt(n:Double):String=if(n%1.0==0.0)String.format(Locale.US,"%,.0f",n) else String.format(Locale.US,"%,.1f",n)
+private fun dateTime(epoch:Long):String=Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd MMM yyyy • h:mm a"))
+private fun clock(epoch:Long):String=Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a"))
+private fun timeText(ms:Long):String{val s=(ms.coerceAtLeast(0)+999)/1000;return if(s>=3600)String.format(Locale.US,"%d:%02d:%02d",s/3600,s/60%60,s%60)else String.format(Locale.US,"%02d:%02d",s/60,s%60)}
+private fun displayWeight(w:Double?,lbs:Boolean):String=w?.let{fmt(if(lbs)it/0.45359237 else it)}?:""
+private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEmpty()}?.let{val n=it.toDoubleOrNull()?:throw IllegalArgumentException("Invalid weight");if(lbs)Math.round(n*0.45359237*100.0)/100.0 else n}
+
+@Composable private fun LiftLogApp(vm:LiftLogViewModel){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val speech=remember{AndroidSpeechInput(context)}
+    val snackbar=remember{SnackbarHostState()}
+    var typed by remember{mutableStateOf(false)}
+    var commandText by remember{mutableStateOf("")}
+    var now by remember{mutableLongStateOf(System.currentTimeMillis())}
+    LaunchedEffect(Unit){while(true){now=System.currentTimeMillis();delay(250)}}
+    DisposableEffect(Unit){onDispose{speech.close()}}
+    LaunchedEffect(vm.message){vm.message?.let{snackbar.showSnackbar(it);vm.message=null}}
+    fun listen(){vm.listening=true;speech.listen({vm.parseVoice(it)},{vm.listening=false;vm.message=it})}
+    val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)listen() else vm.message="Microphone permission denied. You can type commands."}
+    val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){vm.message=if(it)"Timer alerts enabled" else "Timer works in the app without notifications"}
+    var savePayload by remember{mutableStateOf("")}
+    val backup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->o.write(savePayload.toByteArray())}?:error("Could not open destination")};vm.message="Workout backup exported"}catch(e:Exception){vm.message=e.message}}}}
+    val csv=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->o.write(savePayload.toByteArray())}?:error("Could not open destination")};vm.message="CSV exported"}catch(e:Exception){vm.message=e.message}}}}
+    val restore=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let{scope.launch{try{val txt=withContext(Dispatchers.IO){context.contentResolver.openInputStream(it)?.bufferedReader()?.use{r->val out=StringBuilder();val buf=CharArray(8192);while(true){val n=r.read(buf);if(n<0)break;out.append(buf,0,n);require(out.length<=20_000_000){"Backup too large"}};out.toString()}?:error("Could not read backup")};vm.restore(txt)}catch(e:Exception){vm.message=e.message}}}}
+    var pdfText by remember{mutableStateOf("")}
+    val pdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->ReportExport.pdf(pdfText,o)}?:error("Could not open destination")};vm.message="Report PDF exported"}catch(e:Exception){vm.message=e.message}}}}
+    val png=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri->uri?.let{scope.launch{try{val summary=vm.summary();withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->ReportExport.graph(summary,o)}?:error("Could not open destination")};vm.message="Chart PNG exported"}catch(e:Exception){vm.message=e.message}}}}
+    Scaffold(snackbarHost={SnackbarHost(snackbar)},containerColor=MaterialTheme.colorScheme.background,
+        topBar={Surface(color=MaterialTheme.colorScheme.background){Column(Modifier.statusBarsPadding().padding(horizontal=20.dp,vertical=9.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(40.dp).background(lime,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text("LL",color=Color(0xFF202B0D),fontWeight=FontWeight.Black,fontSize=18.sp)}
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)){Text("LIFTLOG",fontSize=20.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp);Text(clock(now)+"  •  LOCAL FIRST",fontSize=10.sp,letterSpacing=1.1.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                TextButton(onClick={typed=true}){Text("Command")}
+                FilledIconButton(onClick={if(vm.listening){speech.close();vm.listening=false}else if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen()else mic.launch(Manifest.permission.RECORD_AUDIO)}){Icon(if(vm.listening)Icons.Default.Close else Icons.Default.Mic,"Voice command")}
+            }
+            if(vm.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+            if(vm.listening)Text("Listening… tap the microphone to stop",color=MaterialTheme.colorScheme.primary,fontSize=12.sp)
+        }}},
+        bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface){
+            listOf("Workout" to Icons.Default.FitnessCenter,"History" to Icons.Default.DateRange,"Progress" to Icons.Default.ShowChart,"Settings" to Icons.Default.Settings).forEach{(name,icon)->
+                NavigationBarItem(selected=vm.tab==name,onClick={vm.tab=name},icon={Icon(icon,name)},label={Text(name)})
+            }
+        }}
+    ){padding->
+        Box(Modifier.fillMaxSize().padding(padding)){
+            when(vm.tab){
+                "Workout"->WorkoutScreen(vm,now)
+                "History"->HistoryScreen(vm)
+                "Progress"->ProgressScreen(vm,onPdf={pdfText=it;pdf.launch("LiftLog-report.pdf")},onPng={png.launch("LiftLog-volume.png")})
+                else->SettingsScreen(vm,notification={if(Build.VERSION.SDK_INT>=33)notifications.launch(Manifest.permission.POST_NOTIFICATIONS)else vm.message="Timer alerts use the system notification channel"},exportBackup={savePayload=WorkoutJson.backup(vm.workouts);backup.launch("LiftLog-workouts.json")},exportCsv={savePayload=WorkoutJson.csv(vm.workouts);csv.launch("LiftLog-workouts.csv")},importBackup={restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))})
+            }
+        }
+    }
+    if(typed)AlertDialog(onDismissRequest={typed=false},title={Text("Workout command")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Say or type: chest day, bench press, 15 reps, 3 sets, first set 20 kg.")
+        OutlinedTextField(commandText,{commandText=it},label={Text("Command")},modifier=Modifier.fillMaxWidth())
+    }},confirmButton={Button(onClick={typed=false;vm.parseVoice(commandText)},enabled=commandText.isNotBlank()){Text("Preview")}},dismissButton={TextButton(onClick={typed=false}){Text("Cancel")}})
+    vm.voicePreview?.let{c->
+        val logAction=c.action() in listOf(VoiceCommand.Action.ADD_EXERCISE,VoiceCommand.Action.RECORD_SET)
+        var done by remember(c){mutableStateOf(c.completion())}
+        AlertDialog(onDismissRequest={vm.voicePreview=null},title={Text("Review command")},text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(c.transcript(),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(c.action().name.replace('_',' '),fontWeight=FontWeight.Bold)
+            c.exercise()?.let{Text(it)}
+            c.sets()?.let{Text("Planned sets: $it")};c.setNumber()?.let{Text("Set $it")};c.reps()?.let{Text("Reps: $it")};c.weightKg()?.let{Text("Weight: ${fmt(it)} kg")};c.seconds()?.let{Text("Timer: $it seconds")}
+            if(logAction){Row(verticalAlignment=Alignment.CenterVertically){Checkbox(done,{done=it});Text("Mark this set completed")};Text("Unspecified weights remain blank. Confirm only sets you actually performed.",style=MaterialTheme.typography.bodySmall)}
+        }},confirmButton={Button(onClick={vm.executeVoice(c,done)},enabled=c.action()!=VoiceCommand.Action.UNKNOWN){Text("Apply")}},dismissButton={TextButton(onClick={vm.voicePreview=null}){Text("Cancel")}})
+    }
+}
+
+@Composable private fun Panel(content:@Composable ColumnScope.()->Unit){
+    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
+    }
+}
+@Composable private fun PageTitle(title:String,subtitle:String){
+    Column{Text(title,fontSize=30.sp,fontWeight=FontWeight.Black,letterSpacing=(-0.9).sp);Text(subtitle,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)}
+}
+@Composable private fun SectionTitle(text:String){Text(text,fontWeight=FontWeight.Bold,fontSize=19.sp)}
+@Composable private fun ActionRow(title:String,subtitle:String,onClick:()->Unit){
+    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        Icon(Icons.Default.KeyboardArrowRight,null)
+    }
+}
+@Composable private fun Metric(label:String,value:String,modifier:Modifier=Modifier){
+    Column(modifier){Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelMedium);Text(value,fontWeight=FontWeight.Black,fontSize=25.sp,color=MaterialTheme.colorScheme.primary)}
+}
+@Composable private fun WorkoutScreen(vm:LiftLogViewModel,now:Long){
+    val current=vm.active
+    var title by remember{mutableStateOf("")}
+    var addDialog by remember{mutableStateOf(false)}
+    var editMeta by remember{mutableStateOf(false)}
+    var finish by remember{mutableStateOf(false)}
+    var saveRoutine by remember{mutableStateOf(false)}
+    var routineName by remember{mutableStateOf("")}
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        if(current==null){
+            item{PageTitle("Make today count.","Start from scratch or load a routine.")}
+            item{Panel{
+                Text("START WORKOUT",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                OutlinedTextField(title,{title=it},modifier=Modifier.fillMaxWidth(),label={Text("Workout name (optional)")},singleLine=true)
+                Button({vm.start(title.ifBlank{"Workout"})},Modifier.fillMaxWidth(),enabled=!vm.busy){Icon(Icons.Default.PlayArrow,null);Spacer(Modifier.width(8.dp));Text("Start session")}
+            }}
+            item{SectionTitle("Quick routines")}
+            item{Panel{
+                listOf("Push","Pull","Legs","Upper","Full body").forEach{n->ActionRow("$n day","Create a session with planned sets"){vm.preset(n)}}
+            }}
+            if(vm.templates.isNotEmpty()){
+                item{SectionTitle("Saved routines")}
+                items(vm.templates,key={it.id}){t->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(t.name,fontWeight=FontWeight.Bold);Text("Reusable workout plan",style=MaterialTheme.typography.bodySmall)};TextButton({vm.useTemplate(t)}){Text("Start")};IconButton({vm.deleteTemplate(t)}){Icon(Icons.Default.Delete,"Delete routine")}}}}
+            }
+            vm.workouts.firstOrNull{it.finished()}?.let{last->item{Panel{SectionTitle("Repeat previous");Text(last.title());OutlinedButton({vm.repeat(last)},Modifier.fillMaxWidth()){Text("Repeat sets and weights")}}}}
+        }else{
+            item{PageTitle(current.title(),dateTime(current.startedAt()))}
+            item{Panel{
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+                    Text(if(current.finished())"SAVED SESSION" else "ACTIVE SESSION",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
+                    TextButton({editMeta=true}){Text("Edit date / notes")}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    Metric("Duration",timeText((current.endedAt()?:now)-current.startedAt()),Modifier.weight(1f))
+                    Metric("Sets",current.completedSets().toString(),Modifier.weight(.7f))
+                    Metric("Volume",fmt(current.volume()),Modifier.weight(1f))
+                }
+                LinearProgressIndicator(progress={val total=current.exercises().sumOf{it.sets().size};if(total==0)0f else current.completedSets().toFloat()/total},modifier=Modifier.fillMaxWidth())
+                if(current.finished())TextButton({vm.returnToDraft()}){Text("Return to active session / start new")}
+            }}
+            item{RestTimerPanel(vm,now)}
+            item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){SectionTitle("Exercises");Spacer(Modifier.weight(1f));FilledTonalButton({addDialog=true}){Icon(Icons.Default.Add,null);Text("Add")}}}
+            if(current.exercises().isEmpty())item{Panel{Text("No exercises yet.");Text("Add your first exercise or use a voice command.",color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+            items(current.exercises(),key={it.id()}){e->ExercisePanel(vm,e)}
+            item{Panel{
+                OutlinedButton({routineName=current.title();saveRoutine=true},Modifier.fillMaxWidth()){Text("Save as routine")}
+                if(!current.finished())Button({finish=true},Modifier.fillMaxWidth(),enabled=current.completedSets()>0&&!vm.busy){Text("Finish workout")}
+                else OutlinedButton({vm.repeat(current)},Modifier.fillMaxWidth()){Text("Repeat this workout")}
+            }}
+        }
+        item{Spacer(Modifier.height(12.dp))}
+    }
+    if(addDialog)AddExerciseDialog(vm,onClose={addDialog=false})
+    if(current!=null&&editMeta)SessionEditDialog(current,{editMeta=false}){n,t,notes->vm.editMeta(n,t,notes);editMeta=false}
+    if(finish)AlertDialog(onDismissRequest={finish=false},title={Text("Finish workout?")},text={Text("Completed sets are counted. Any planned sets stay uncompleted in history.")},confirmButton={Button({finish=false;vm.finish()}){Text("Finish")}},dismissButton={TextButton({finish=false}){Text("Continue workout")}})
+    if(saveRoutine)AlertDialog(onDismissRequest={saveRoutine=false},title={Text("Save routine")},text={OutlinedTextField(routineName,{routineName=it},label={Text("Name")})},confirmButton={Button({vm.saveTemplate(routineName);saveRoutine=false}){Text("Save")}},dismissButton={TextButton({saveRoutine=false}){Text("Cancel")}})
+}
+@Composable private fun RestTimerPanel(vm:LiftLogViewModel,now:Long){
+    val timer=vm.timer;val left=timer.left(now);val active=timer.running(now)
+    var custom by remember{mutableStateOf(false)}
+    var secs by remember{mutableStateOf(vm.defaultRest.toString())}
+    val c=MaterialTheme.colorScheme
+    Panel{
+        Row(verticalAlignment=Alignment.CenterVertically){Text("REST TIMER",style=MaterialTheme.typography.labelMedium,color=c.primary);Spacer(Modifier.weight(1f));Text(if(active)"RUNNING" else if(timer.deadlineMs()!=null&&left==0L)"COMPLETE" else "READY / PAUSED",style=MaterialTheme.typography.labelSmall)}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Box(Modifier.size(110.dp),contentAlignment=Alignment.Center){
+                Canvas(Modifier.fillMaxSize()){
+                    val stroke=Stroke(8.dp.toPx(),cap=StrokeCap.Round)
+                    val pad=5.dp.toPx();val d=Size(size.width-pad*2,size.height-pad*2)
+                    drawArc(c.surfaceVariant,-90f,360f,false,Offset(pad,pad),d,style=stroke)
+                    val frac=(left.toFloat()/timer.durationMs().coerceAtLeast(1)).coerceIn(0f,1f)
+                    drawArc(c.primary,-90f,360*frac,false,Offset(pad,pad),d,style=stroke)
+                }
+                Text(timeText(left),fontSize=25.sp,fontWeight=FontWeight.Black)
+            }
+            Column(Modifier.weight(1f).padding(start=14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                Button({vm.updateTimer(if(active)timer.pause(now) else timer.start(now))},Modifier.fillMaxWidth()){Text(if(active)"Pause" else "Start / resume")}
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    OutlinedButton({vm.updateTimer(timer.reset())},Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)){Text("Reset",fontSize=12.sp)}
+                    OutlinedButton({try{vm.updateTimer(timer.extend(30,now))}catch(e:Exception){vm.message=e.message}},Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)){Text("+30s",fontSize=12.sp)}
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf(60,90,120,180).forEach{n->FilterChip(selected=timer.durationMs()==n*1000L,onClick={vm.updateTimer(RestTimer.ready(n.toLong()))},label={Text("${n}s")},modifier=Modifier.weight(1f))}
+        }
+        TextButton({custom=true}){Text("Custom duration")}
+    }
+    if(custom)AlertDialog(onDismissRequest={custom=false},title={Text("Custom rest (seconds)")},text={OutlinedTextField(secs,{secs=it},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)},confirmButton={Button({try{val n=secs.toLong();vm.updateTimer(RestTimer.ready(n));custom=false}catch(e:Exception){vm.message="Use 1–3600 seconds"} }){Text("Set")}},dismissButton={TextButton({custom=false}){Text("Cancel")}})
+}
+@Composable private fun ExercisePanel(vm:LiftLogViewModel,e:WorkoutExercise){
+    var remove by remember{mutableStateOf(false)};var edit by remember{mutableStateOf(false)}
+    var rest by remember(e.id(),e.restSeconds()){mutableStateOf(e.restSeconds().toString())}
+    var notes by remember(e.id(),e.notes()){mutableStateOf(e.notes())}
+    Panel{
+        Row(Modifier.fillMaxWidth().clickable{vm.selectExercise(e.id())},verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){Text(e.muscle().uppercase(Locale.ROOT),fontSize=10.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold);Text(e.name(),fontSize=20.sp,fontWeight=FontWeight.Bold);Text("${e.restSeconds()}s rest • ${e.sets().count{it.completed()}}/${e.sets().size} sets",style=MaterialTheme.typography.bodySmall)}
+            if(vm.selectedExerciseId==e.id())Text("VOICE",fontSize=10.sp,color=MaterialTheme.colorScheme.primary)
+            IconButton({edit=true}){Icon(Icons.Default.Edit,"Edit exercise")}
+            IconButton({remove=true}){Icon(Icons.Default.Delete,"Remove exercise")}
+        }
+        vm.previous(e.name())?.let{p->if(p.sets().any{it.completed()})Text("Previous: "+p.sets().filter{it.completed()}.joinToString(" • "){"${displayWeight(it.weightKg(),vm.pounds)} × ${it.actualReps()}"},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        if(e.notes().isNotBlank())Text(e.notes(),style=MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Text("SET",Modifier.width(34.dp),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if(vm.pounds)"LB" else "KG",Modifier.weight(1f),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("REPS",Modifier.weight(1f),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("LOG",Modifier.width(65.dp),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        e.sets().forEach{s->key(s.id()){SetEditor(vm,e,s)}}
+        OutlinedButton({vm.addSet(e.id())},Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null);Text("Add set")}
+    }
+    if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Remove exercise?")},text={Text("All sets in this exercise will be removed from this session.")},confirmButton={Button({vm.removeExercise(e.id());remove=false}){Text("Remove")}},dismissButton={TextButton({remove=false}){Text("Cancel")}})
+    if(edit)AlertDialog(onDismissRequest={edit=false},title={Text("Exercise settings")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedTextField(rest,{rest=it},label={Text("Rest seconds")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        OutlinedTextField(notes,{notes=it},label={Text("Exercise notes")})
+    }},confirmButton={Button({val n=rest.toIntOrNull();if(n!=null&&n in 15..3600){vm.editExercise(e,n,notes);edit=false}else vm.message="Rest must be 15–3600 seconds"}){Text("Save")}},dismissButton={TextButton({edit=false}){Text("Cancel")}})
+}
+@Composable private fun SetEditor(vm:LiftLogViewModel,e:WorkoutExercise,s:WorkoutSet){
+    var weight by remember(s.weightKg(),vm.pounds){mutableStateOf(s.weightKg()?.let{if(vm.pounds)String.format(Locale.US,"%.2f",it/0.45359237)else it.toString()}?:"")}
+    var reps by remember(s.actualReps(),s.targetReps()){mutableStateOf((s.actualReps()?:s.targetReps())?.toString()?:"")}
+    var type by remember(s.type()){mutableStateOf(s.type())};var rir by remember(s.rir()){mutableStateOf(s.rir()?.toString()?:"")}
+    var advanced by remember{mutableStateOf(false)}
+    fun save(done:Boolean){
+        try{val w=inputWeight(weight,vm.pounds);val r=reps.trim().takeIf{it.isNotEmpty()}?.toInt() 
+            if(done&&(w==null||r==null))throw IllegalArgumentException("Enter weight and reps; use 0 for bodyweight")
+            val effort=rir.trim().takeIf{it.isNotEmpty()}?.toInt()
+            vm.saveSet(e,s,w,r,done,type,effort)
+        }catch(ex:Exception){vm.message=ex.message?:"Invalid set"}
+    }
+    Column(Modifier.fillMaxWidth().background(if(s.completed())MaterialTheme.colorScheme.primary.copy(alpha=.08f)else MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.35f),RoundedCornerShape(12.dp)).padding(7.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(s.number().toString().padStart(2,'0'),Modifier.width(25.dp),fontWeight=FontWeight.Bold,color=if(s.completed())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            OutlinedTextField(weight,{weight=it},Modifier.weight(1f),singleLine=true,placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            OutlinedTextField(reps,{reps=it},Modifier.weight(1f),singleLine=true,placeholder={Text("—")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            FilledTonalIconButton({save(true)},enabled=!vm.busy){Icon(if(s.completed())Icons.Default.CheckCircle else Icons.Default.Check,if(s.completed())"Save completed set" else "Complete set")}
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            TextButton({save(s.completed())}){Text("Save",fontSize=12.sp)}
+            TextButton({advanced=!advanced}){Text(if(advanced)"Less" else "Options",fontSize=12.sp)}
+            Spacer(Modifier.weight(1f));if(s.completed())Text("Logged",fontSize=11.sp,color=MaterialTheme.colorScheme.primary)
+        }
+        if(advanced){
+            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("WORKING","WARMUP","DROP").forEach{v->FilterChip(selected=type==v,onClick={type=v},label={Text(v.lowercase().replaceFirstChar{it.uppercase()})})}}
+            OutlinedTextField(rir,{rir=it},label={Text("RIR (optional 0–10)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true,modifier=Modifier.fillMaxWidth())
+            Row{if(s.completed())TextButton({save(false)}){Text("Undo completion")};TextButton({vm.removeSet(e.id(),s.number())}){Text("Remove set",color=MaterialTheme.colorScheme.error)}}
+        }
+    }
+}
+@Composable private fun AddExerciseDialog(vm:LiftLogViewModel,onClose:()->Unit){
+    var muscle by remember{mutableStateOf("Chest")};var name by remember{mutableStateOf("")};var sets by remember{mutableStateOf("3")};var reps by remember{mutableStateOf("12")};var reuse by remember{mutableStateOf(true)}
+    val results=vm.catalog.filter{(it.muscle()==muscle||name.isNotBlank())&&(name.isBlank()||it.name().contains(name,true))}.take(6)
+    AlertDialog(onDismissRequest=onClose,title={Text("Add exercise")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        DropdownChoice("Muscle",muscle,muscles){muscle=it;name=""}
+        OutlinedTextField(name,{name=it},label={Text("Exercise or custom name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        results.forEach{entry->TextButton({name=entry.name();muscle=entry.muscle()},Modifier.fillMaxWidth()){Text(entry.name(),Modifier.weight(1f));Text(entry.muscle(),style=MaterialTheme.typography.labelSmall)}}
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedTextField(sets,{sets=it},Modifier.weight(1f),label={Text("Sets")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            OutlinedTextField(reps,{reps=it},Modifier.weight(1f),label={Text("Target reps")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        }
+        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(reuse,{reuse=it});Text("Use previous weights and reps if available")}
+    }},confirmButton={Button({val n=sets.toIntOrNull();val r=reps.takeIf{it.isNotBlank()}?.toIntOrNull();if(n==null||n !in 1..100||(reps.isNotBlank()&&(r==null||r !in 1..1000))){vm.message="Enter valid sets and repetitions"}else{vm.addExercise(muscle,name,n,r,reuse);onClose()}},enabled=name.isNotBlank()){Text("Add exercise")}},dismissButton={TextButton(onClose){Text("Cancel")}})
+}
+@Composable private fun DropdownChoice(label:String,value:String,options:List<String>,select:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Box{OutlinedButton({expanded=true},Modifier.fillMaxWidth()){Text("$label: $value",Modifier.weight(1f));Icon(Icons.Default.ArrowDropDown,null)}
+        DropdownMenu(expanded,{expanded=false}){options.forEach{v->DropdownMenuItem(text={Text(v)},onClick={expanded=false;select(v)})}}}
+}
+@Composable private fun SessionEditDialog(w:Workout,close:()->Unit,save:(String,Long,String)->Unit){
+    val context=LocalContext.current
+    var title by remember{mutableStateOf(w.title())};var notes by remember{mutableStateOf(w.notes())};var time by remember{mutableLongStateOf(w.startedAt())}
+    AlertDialog(onDismissRequest=close,title={Text("Session details")},text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
+        OutlinedTextField(title,{title=it},label={Text("Workout name")})
+        OutlinedButton({
+            val z=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+            DatePickerDialog(context,{_,year,month,day->time=LocalDate.of(year,month+1,day).atTime(z.toLocalTime()).atZone(z.zone).toInstant().toEpochMilli()},z.year,z.monthValue-1,z.dayOfMonth).show()
+        }){Text(dateTime(time).substringBefore(" • "))}
+        OutlinedButton({
+            val z=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+            TimePickerDialog(context,{_,h,m->time=z.toLocalDate().atTime(h,m).atZone(z.zone).toInstant().toEpochMilli()},z.hour,z.minute,false).show()
+        }){Text(clock(time))}
+        OutlinedTextField(notes,{notes=it},label={Text("Workout notes")})
+    }},confirmButton={Button({save(title,time,notes)},enabled=title.isNotBlank()){Text("Save")}},dismissButton={TextButton(close){Text("Cancel")}})
+}
+@Composable private fun HistoryScreen(vm:LiftLogViewModel){
+    var filter by remember{mutableStateOf("")};var deleting by remember{mutableStateOf<Workout?>(null)}
+    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item{PageTitle("Workout history","Every session, every set.")}
+        item{OutlinedTextField(filter,{filter=it},Modifier.fillMaxWidth(),label={Text("Search workout or exercise")},singleLine=true)}
+        val list=vm.workouts.filter{it.title().contains(filter,true)||it.exercises().any{e->e.name().contains(filter,true)}}
+        if(list.isEmpty())item{Panel{Text("No matching workouts yet.");Text("Your saved sessions appear here.",color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+        items(list,key={it.id()}){w->Panel{
+            Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(w.title(),fontSize=20.sp,fontWeight=FontWeight.Bold);Text(dateTime(w.startedAt()),style=MaterialTheme.typography.bodySmall)};Text(if(w.finished())"SAVED" else "DRAFT",fontSize=11.sp,color=MaterialTheme.colorScheme.primary)}
+            Text("${w.exercises().size} exercises  •  ${w.completedSets()} completed sets  •  ${fmt(w.volume())} kg-reps",style=MaterialTheme.typography.bodyMedium)
+            Text(w.exercises().joinToString(" · "){it.name()},color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button({vm.open(w)},Modifier.weight(1f)){Text("Open")};OutlinedButton({vm.repeat(w)},Modifier.weight(1f),enabled=w.finished()){Text("Repeat")};IconButton({deleting=w}){Icon(Icons.Default.Delete,"Delete workout")}}
+        }}
+    }
+    deleting?.let{w->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete ${w.title()}?")},text={Text("This removes the session locally and marks it for deletion on the next optional sync.")},confirmButton={Button({vm.delete(w);deleting=null}){Text("Delete")}},dismissButton={TextButton({deleting=null}){Text("Cancel")}})}
+}
+@Composable private fun ProgressScreen(vm:LiftLogViewModel,onPdf:(String)->Unit,onPng:()->Unit){
+    val context=LocalContext.current
+    val s=vm.summary()
+    var paste by remember{mutableStateOf(false)};var pasted by remember{mutableStateOf("")};var confirmRemote by remember{mutableStateOf(false)}
+    var measure by remember{mutableStateOf(false)};var bw by remember{mutableStateOf("")};var waist by remember{mutableStateOf("")}
+    var focused by remember{mutableStateOf("")}
+    fun copyPrompt(handoff:ReportHandoff?){
+        val prompt=handoff?.prompt(vm.summary())?:vm.prompt()
+        val open=handoff?.destination()
+        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("LiftLog analysis",prompt))
+        vm.message="Summary prompt copied. Paste it into the AI chat you choose."
+        if(open!=null)try{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(open)))}catch(_:Exception){}
+    }
+    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item{PageTitle("Your progress","Real data. No invented results.")}
+        item{Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(1,7,30,90,365).forEach{d->FilterChip(vm.rangeDays==d,{vm.rangeDays=d},{Text(if(d==1)"Today" else "${d}d")})}}}
+        item{Panel{
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){Metric("Sessions",s.workouts().toString(),Modifier.weight(1f));Metric("Completed sets",s.sets().toString(),Modifier.weight(1f))}
+            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.25f))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){Metric("Volume (kg-reps)",fmt(s.volumeKg()),Modifier.weight(1f));Metric("Training time","${s.durationMinutes()}m",Modifier.weight(1f))}
+        }}
+        item{Panel{
+            SectionTitle("Volume by training day")
+            if(s.days().isEmpty())Text("Complete a set to see your volume chart.",color=MaterialTheme.colorScheme.onSurfaceVariant) else {
+                ChartBars(s.days().map{it.volumeKg()})
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(dateTime(s.days().first().date()).substringBefore(" • "),style=MaterialTheme.typography.labelSmall);Text(dateTime(s.days().last().date()).substringBefore(" • "),style=MaterialTheme.typography.labelSmall)}
+                OutlinedButton(onPng,Modifier.fillMaxWidth()){Text("Export chart PNG")}
+            }
+        }}
+        item{Panel{
+            SectionTitle("Muscle distribution")
+            val total=s.muscleSets().values.sum().coerceAtLeast(1)
+            if(s.muscleSets().isEmpty())Text("No completed sets.")
+            s.muscleSets().entries.sortedByDescending{it.value}.forEach{(m,n)->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(m);Text("$n sets")};LinearProgressIndicator(progress={n.toFloat()/total},Modifier.fillMaxWidth().height(9.dp))}
+        }}
+        item{Panel{
+            SectionTitle("Strength by exercise")
+            if(s.exercises().isEmpty())Text("Log workouts to unlock exercise history.") else{
+                val names=s.exercises().map{it.name()+" • "+it.muscle()}
+                val selected=focused.takeIf{it in names}?:names.first()
+                DropdownChoice("Exercise",selected,names){focused=it}
+                val e=s.exercises()[names.indexOf(selected)]
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){Metric("Top load",fmt(e.maxWeight())+" kg",Modifier.weight(1f));Metric("Reps at top",e.bestRepsAtMax().toString(),Modifier.weight(1f))}
+                if(e.estimated1Rm()!=null)Text("Estimated 1RM: ${fmt(e.estimated1Rm()!!)} kg (Epley, comparable working sets up to 10 reps)",style=MaterialTheme.typography.bodySmall)
+                if(e.previousBestWeight()!=null&&e.maxWeight()>e.previousBestWeight()!!)Text("New highest load in this period",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+                if(e.points().size>=2){ChartLine(e.points().map{it.weight()});Text("Session maximum external load; compare repetitions and technique.",style=MaterialTheme.typography.bodySmall)}
+                else Text("Add more comparable sessions to see the trend.",style=MaterialTheme.typography.bodySmall)
+            }
+        }}
+        item{Panel{
+            SectionTitle("AI report")
+            Text("Review verified statistics. Local reports are unlimited and free.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({vm.localReport()},Modifier.fillMaxWidth()){Text("Generate offline analysis")}
+            listOf(ChatGptHandoff(),GeminiHandoff()).forEach{provider->OutlinedButton({copyPrompt(provider)},Modifier.fillMaxWidth()){Text("Copy summary & open ${provider.label()}")}}
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton({copyPrompt(null)},Modifier.weight(1f)){Text("Copy prompt")};OutlinedButton({paste=true},Modifier.weight(1f)){Text("Paste report")}}
+            if(vm.connected)OutlinedButton({confirmRemote=true},Modifier.fillMaxWidth()){Text("Generate via backend")}
+            Text("External sharing is optional. Automatic ChatGPT-plan inference is not enabled.",style=MaterialTheme.typography.bodySmall)
+        }}
+        if(vm.reports.isNotEmpty())item{SectionTitle("Saved reports")}
+        items(vm.reports,key={it.id}){r->Panel{
+            Text(r.provider,fontWeight=FontWeight.Bold);Text(dateTime(r.createdAt),style=MaterialTheme.typography.labelSmall);Text(r.content,style=MaterialTheme.typography.bodyMedium)
+            Row{TextButton({onPdf(r.provider+"\n"+dateTime(r.createdAt)+"\n\n"+r.content)}){Text("Export PDF")};TextButton({vm.deleteReport(r.id)}){Text("Delete")}}
+        }}
+        item{Panel{
+            Row(verticalAlignment=Alignment.CenterVertically){SectionTitle("Body measurements");Spacer(Modifier.weight(1f));TextButton({measure=true}){Text("Add")}}
+            if(vm.measurements.isEmpty())Text("Optionally record body weight or waist measurements.",style=MaterialTheme.typography.bodySmall)
+            val weights=vm.measurements.asReversed().mapNotNull{it.weightKg}
+            if(weights.size>=2)ChartLine(weights)
+            vm.measurements.take(10).forEach{m->Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(dateTime(m.date));Text(listOfNotNull(m.weightKg?.let{"${fmt(it)} kg"},m.waistCm?.let{"${fmt(it)} cm waist"}).joinToString(" • "),style=MaterialTheme.typography.bodySmall)};IconButton({vm.deleteMeasurement(m.id)}){Icon(Icons.Default.Delete,"Delete measurement")}}}
+        }}
+    }
+    if(paste)AlertDialog(onDismissRequest={paste=false},title={Text("Save analysis from AI")},text={OutlinedTextField(pasted,{pasted=it},label={Text("Paste report text")},minLines=5,modifier=Modifier.heightIn(max=300.dp))},confirmButton={Button({vm.importReport(pasted);pasted="";paste=false},enabled=pasted.isNotBlank()){Text("Save")}},dismissButton={TextButton({paste=false}){Text("Cancel")}})
+    if(confirmRemote)AlertDialog(onDismissRequest={confirmRemote=false},title={Text("Share workout summary?")},text={Text("The configured backend may pass aggregate statistics to its AI provider. It does not include your notes or personal identifiers. No paid fallback is enabled by the app.")},confirmButton={Button({confirmRemote=false;vm.remoteReport()}){Text("Send summary")}},dismissButton={TextButton({confirmRemote=false}){Text("Cancel")}})
+    if(measure)AlertDialog(onDismissRequest={measure=false},title={Text("Record measurement")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedTextField(bw,{bw=it},label={Text("Body weight (kg)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+        OutlinedTextField(waist,{waist=it},label={Text("Waist (cm)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+    }},confirmButton={Button({if((bw.isNotBlank()&&bw.toDoubleOrNull()==null)||(waist.isNotBlank()&&waist.toDoubleOrNull()==null))vm.message="Enter valid numbers" else {vm.addMeasurement(bw.toDoubleOrNull(),waist.toDoubleOrNull(),"");measure=false;bw="";waist=""}}){Text("Save")}},dismissButton={TextButton({measure=false}){Text("Cancel")}})
+}
+@Composable private fun ChartBars(data:List<Double>){
+    val c=MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxWidth().height(140.dp)){
+        val max=data.maxOrNull()?.coerceAtLeast(1.0)?:1.0; val gap=4.dp.toPx()
+        val step=size.width/data.size.coerceAtLeast(1); val bw=(step-gap).coerceAtLeast(1f)
+        repeat(4){i->val y=size.height*i/3;drawLine(c.outline.copy(alpha=.2f),Offset(0f,y),Offset(size.width,y),1f)}
+        data.forEachIndexed{i,v->val h=(v/max*size.height).toFloat();drawRect(c.primary,Offset(i*step+gap/2,size.height-h),Size(bw,h))}
+    }
+}
+@Composable private fun ChartLine(data:List<Double>){
+    val c=MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxWidth().height(130.dp)){
+        if(data.size<2)return@Canvas
+        val min=data.minOrNull()?:0.0;val max=data.maxOrNull()?:1.0;val range=(max-min).coerceAtLeast(1.0);val pad=6.dp.toPx()
+        val points=data.mapIndexed{i,v->Offset(pad+(size.width-2*pad)*i/(data.size-1),size.height-pad-((v-min)/range*(size.height-2*pad)).toFloat())}
+        points.zipWithNext().forEach{(a,b)->drawLine(c.primary,a,b,3.dp.toPx(),StrokeCap.Round)}
+        points.forEach{drawCircle(c.primary,4.dp.toPx(),it)}
+    }
+}
+@Composable private fun SettingsScreen(vm:LiftLogViewModel,notification:()->Unit,exportBackup:()->Unit,exportCsv:()->Unit,importBackup:()->Unit){
+    var url by remember(vm.cloudUrl){mutableStateOf(vm.cloudUrl)};var user by remember{mutableStateOf("owner")};var pass by remember{mutableStateOf("")};var rest by remember(vm.defaultRest){mutableStateOf(vm.defaultRest.toString())}
+    var custom by remember{mutableStateOf(false)};var group by remember{mutableStateOf("Chest")};var name by remember{mutableStateOf("")};var confirmSync by remember{mutableStateOf(false)}
+    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item{PageTitle("Settings","Make LiftLog yours.")}
+        item{Panel{
+            SectionTitle("Workout preferences")
+            SettingToggle("Dark theme",vm.dark,vm::updateDark);SettingToggle("Pounds (lb) display",vm.pounds,vm::updatePounds);SettingToggle("Start rest after completed set",vm.autoRest,vm::updateAutoRest)
+            Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(rest,{rest=it},Modifier.weight(1f),label={Text("Default rest (seconds)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));TextButton({val n=rest.toIntOrNull();if(n!=null&&n in 15..3600)vm.configureRest(n) else vm.message="Use 15–3600 seconds"}){Text("Save")}}
+            OutlinedButton(notification,Modifier.fillMaxWidth()){Text("Enable timer notifications")}
+        }}
+        item{Panel{SectionTitle("Exercise library");Text("${vm.catalog.size} exercises available");Button({custom=true},Modifier.fillMaxWidth()){Text("Create custom exercise")};vm.custom.forEach{Text("${it.name} • ${it.muscle}")}}}
+        item{Panel{
+            SectionTitle("Back up your workouts")
+            Text("Backups contain workout sessions and their sets, not credentials, reports or measurements.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(exportBackup,Modifier.fillMaxWidth()){Text("Export workout JSON")}
+            OutlinedButton(exportCsv,Modifier.fillMaxWidth()){Text("Export CSV")}
+            OutlinedButton(importBackup,Modifier.fillMaxWidth()){Text("Import workout JSON")}
+        }}
+        item{Panel{
+            SectionTitle("Optional cloud backend")
+            Text("Skip this for fully offline use. Use your own HTTPS server. Your workout data stays local until you choose Sync.",style=MaterialTheme.typography.bodySmall)
+            if(vm.connected){Text("Connected to ${vm.cloudUrl}",color=MaterialTheme.colorScheme.primary);Button({confirmSync=true},Modifier.fillMaxWidth()){Text("Sync now")};OutlinedButton({vm.disconnect()},Modifier.fillMaxWidth()){Text("Disconnect")}}
+            else{
+                OutlinedTextField(url,{url=it},label={Text("HTTPS backend URL")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri))
+                OutlinedTextField(user,{user=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(pass,{pass=it},label={Text("Password")},singleLine=true,modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+                Button({vm.connect(url.trim(),user,pass);pass=""},Modifier.fillMaxWidth(),enabled=url.startsWith("https://")&&pass.isNotBlank()&&!vm.busy){Text("Connect backend")}
+            }
+        }}
+        item{Panel{SectionTitle("About LiftLog");Text("Version 1.0 • Java domain • Offline first");Text("No mandatory subscription. AI sharing and optional server costs depend on the configured provider.",style=MaterialTheme.typography.bodySmall)}}
+    }
+    if(custom)AlertDialog(onDismissRequest={custom=false},title={Text("Custom exercise")},text={Column{DropdownChoice("Muscle",group,muscles){group=it};OutlinedTextField(name,{name=it},label={Text("Exercise name")})}},confirmButton={Button({vm.addCustom(group,name);custom=false;name=""},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton({custom=false}){Text("Cancel")}})
+    if(confirmSync)AlertDialog(onDismissRequest={confirmSync=false},title={Text("Sync workout history?")},text={Text("Your workout records and notes will be sent to the configured backend. Conflicting changes are kept locally and reported.")},confirmButton={Button({confirmSync=false;vm.sync()}){Text("Sync")}},dismissButton={TextButton({confirmSync=false}){Text("Cancel")}})
+}
+@Composable private fun SettingToggle(title:String,on:Boolean,change:(Boolean)->Unit){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f));Switch(on,change)}}

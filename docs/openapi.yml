@@ -1,0 +1,155 @@
+openapi: 3.1.0
+info:
+  title: LiftLog Personal Sync API
+  version: 1.0.0
+  description: Optional single-owner backend. No personal data transmitted without action.
+servers:
+  - url: https://your-backend.example
+security:
+  - bearerAuth: []
+paths:
+  /actuator/health:
+    get:
+      security: []
+      responses:
+        '200': {description: Health status}
+  /api/v1/auth/token:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username,password]
+              properties:
+                username: {type: string}
+                password: {type: string,format: password}
+      responses:
+        '200': {description: 'JWT token and expiresIn (seconds)'}
+        '401': {description: Invalid credentials}
+        '429': {description: Too many attempts}
+  /api/v1/sync:
+    get:
+      summary: List owner aggregate snapshots including tombstones
+      responses:
+        '200':
+          description: Current snapshots
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Snapshot'}
+    post:
+      summary: Compare-and-set workout snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workout,expectedVersion,deleted,operationId]
+              properties:
+                workout: {$ref: '#/components/schemas/Workout'}
+                expectedVersion: {type: integer,minimum: 0}
+                deleted: {type: boolean}
+                operationId: {type: string}
+      responses:
+        '200':
+          description: Saved or retried snapshot
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+        '400': {description: Invalid payload}
+        '409': {description: Stale version; local records must be retained}
+  /api/v1/workouts:
+    get:
+      responses:
+        '200':
+          description: Non-deleted workouts
+          content:
+            application/json:
+              schema: {type: array,items: {$ref: '#/components/schemas/Workout'}}
+  /api/v1/workouts/{id}:
+    get:
+      parameters:
+        - {name: id,in: path,required: true,schema: {type: string}}
+      responses:
+        '200': {description: Workout}
+        '404': {description: Not found}
+  /api/v1/exercises:
+    get:
+      parameters:
+        - {name: q,in: query,schema: {type: string}}
+      responses:
+        '200': {description: Matching exercises}
+  /api/v1/progress:
+    get:
+      parameters:
+        - {name: from,in: query,required: true,schema: {type: integer,format: int64}}
+        - {name: to,in: query,required: true,schema: {type: integer,format: int64}}
+        - {name: zone,in: query,schema: {type: string,default: UTC}}
+      responses:
+        '200': {description: WorkoutSummary for completed sets}
+  /api/v1/reports:
+    post:
+      summary: Create analysis with explicitly configured provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object,description: 'WorkoutSummary record: fromInclusive, toExclusive, workouts, sets, reps, volumeKg, durationMinutes, muscleSets, exercises, days'}
+      responses:
+        '200': {description: AnalysisReport record}
+        '429': {description: Daily provider allowance exhausted}
+  /api/v1/entitlements:
+    get:
+      responses:
+        '200': {description: Personal plan and feature availability}
+components:
+  securitySchemes:
+    bearerAuth: {type: http,scheme: bearer,bearerFormat: JWT}
+  schemas:
+    Snapshot:
+      type: object
+      properties:
+        id: {type: string}
+        version: {type: integer,minimum: 1}
+        deleted: {type: boolean}
+        workout: {$ref: '#/components/schemas/Workout'}
+    Workout:
+      type: object
+      required: [id,title,startedAt,updatedAt,exercises]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        startedAt: {type: integer,format: int64}
+        endedAt: {type: [integer,'null'],format: int64}
+        updatedAt: {type: integer,format: int64}
+        notes: {type: string}
+        exercises:
+          type: array
+          items:
+            type: object
+            required: [id,muscle,name,restSeconds,sets]
+            properties:
+              id: {type: string}
+              muscle: {type: string}
+              name: {type: string}
+              restSeconds: {type: integer,minimum: 15,maximum: 3600}
+              notes: {type: string}
+              sets:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    number: {type: integer,minimum: 1}
+                    targetReps: {type: [integer,'null']}
+                    weightKg: {type: [number,'null'],minimum: 0}
+                    actualReps: {type: [integer,'null']}
+                    completedAt: {type: [integer,'null'],format: int64}
+                    source: {type: string}
+                    type: {type: string}
+                    rir: {type: [integer,'null'],minimum: 0,maximum: 10}

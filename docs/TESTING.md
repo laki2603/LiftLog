@@ -1,0 +1,29 @@
+# Verification and acceptance
+
+## Local execution result
+- PASS: 44 dependency-free Java domain assertions via scripts/test-core.sh, on Java 21 compiler module using Java 17 source/target.
+- PASS: 34 Java sources parsed for syntax (backend symbols not resolved), 6 XML and 6 YAML config files parsed before documentation files were added.
+- Not executed: Android Gradle compilation, Android lint, Room annotation processing, Maven dependency resolution, backend Spring startup, PostgreSQL tests, emulator/device instrumentation. Build tools/SDK not in current environment. No APK was generated.
+- CI includes Gradle unit tests, compile and lint, optional emulator instrumentation workflow, Maven tests with disposable PostgreSQL. A CI pass is required, not assumed.
+
+## Device acceptance checklist
+- [ ] Install generated APK on Android 8+; startup free/no credential request.
+- [ ] Start Chest day; exercise Bench Press; planned 3×15. Verify auto timestamps and separate inputs.
+- [ ] Save 20×15 as set 1 complete. Check volume 300 kg-reps and timer auto-starts. Set2 25×12 completed => 600 kg-reps; set3 empty remains incomplete.
+- [ ] Open different tabs, force normal app close/reopen. Verify persisted data and current timer deadline/remaining. Force-stop/reboot may suppress alerts.
+- [ ] Edit date/time & notes; confirm history and reports date range.
+- [ ] Voice/typed example "chest day bench press 15 reps 3 set 1set 20kg"; check preview and no auto completion. Confirm first set, then speak "second set 25kg 12 reps completed." Test noise, denied permission, unknown commands.
+- [ ] Pause, resume, reset, add 30s, custom rest, lock phone and test notification (Doze timing may be late).
+- [ ] Repeat previous; ensure old weights are plans, not completed. Save and load routine; test custom exercise.
+- [ ] Finish, history search, update, delete with confirmation.
+- [ ] Progress range filter; only completed sets counted. Estimate not shown when eligible data missing; verify kg/lb conversion.
+- [ ] Export JSON/CSV, import JSON twice (duplicates skipped), export PNG and PDF. Check no secrets in backups.
+- [ ] Generate offline report; copy prompt and open ChatGPT, paste/return/save. Test without internet for local features.
+- [ ] Optional HTTPS backend: sign in, sync; stale version conflict preserves local records. Disconnect and continue logging. Test expired JWT and backend off.
+- [ ] Verify personal signed update over installed same-signature APK; migration retains DB. Increment versionCode for future releases.
+- [ ] Accessibility and small screens, font scaling, keyboard, dark/light theme, long session and 100-set limits.
+
+## Implemented vs deferred
+Implemented source: manual, assisted, voice-preview logging, timestamps, per-set data, clock/rest timer, history, exercises/routines, offline report, chart/PNG/PDF export, CSV/JSON, measurements, optional backend JWT/sync, configurable Spring AI Gemini adapter, CI.
+
+Deferred/not validated: automatic Plus inference (official eligibility), actual Android install/build, automatic physical rep recognition, photo/media assets, full calendar view and scheduling reminders, rich plateau algorithms, AI coaching, wearable sync, actual payment integration, multiple account migration and sync resolution UI, broad commercial security review. No claims of instant production readiness.

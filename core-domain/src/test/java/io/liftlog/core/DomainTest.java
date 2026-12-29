@@ -1,0 +1,48 @@
+package io.liftlog.core;
+import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import java.time.ZoneId;
+import java.util.List;
+
+class DomainTest {
+    private static final long NOW=1_700_000_000_000L;
+    private final WorkoutEditor editor=new WorkoutEditor(()->NOW);
+    private final RuleBasedVoiceParser parser=new RuleBasedVoiceParser(ExerciseCatalog.standard());
+    @Test void voicePlanIncludesSeparateWeights(){
+        var c=parser.parse("chest day bench press 15 reps 3 set 1set 20kg");
+        assertEquals(VoiceCommand.Action.ADD_EXERCISE,c.action());
+        var w=new SetCommandExecutor(editor).execute(null,null,c,false);
+        assertEquals(3,w.exercises().get(0).sets().size());
+        assertEquals(20.0,w.exercises().get(0).sets().get(0).weightKg());
+        assertNull(w.exercises().get(0).sets().get(1).weightKg());
+        assertEquals(0,w.completedSets());
+    }
+    @Test void completedOnlyAndRepeatIsPlan(){
+        var w=editor.addExercise(editor.start("Chest"),"Chest","Bench Press",3,15,20.0,90,"MANUAL");
+        w=editor.updateSet(w,w.exercises().get(0).id(),1,20.0,15,true,"MANUAL","WORKING",null);
+        assertEquals(300.0,w.volume());
+        var result=new LocalAnalytics(ZoneId.of("UTC")).summarize(List.of(w),NOW-1,NOW+1);
+        assertEquals(1,result.sets());
+        assertEquals(300.0,result.volumeKg());
+        assertEquals(0,editor.repeat(w).completedSets());
+    }
+    @Test void missingDataCannotCompleteSet(){
+        var w=editor.addExercise(editor.start("Chest"),"Chest","Bench Press",3,15,null,90,"MANUAL");
+        assertThrows(IllegalArgumentException.class,()->editor.updateSet(w,w.exercises().get(0).id(),1,null,15,true,"MANUAL","WORKING",null));
+    }
+    @Test void timerRestoresAndPauses(){
+        var timer=RestTimer.ready(90).start(NOW);
+        assertEquals(60000,timer.left(NOW+30000));
+        var paused=timer.pause(NOW+30000);
+        assertEquals(60000,paused.left(NOW+200000));
+        assertEquals(90000,paused.extend(30,NOW+200000).left(NOW+500000));
+    }
+    @Test void providerCanBeReplacedWithoutChangingService(){
+        var summary=new LocalAnalytics(ZoneId.of("UTC")).summarize(List.of(),NOW-1,NOW+1);
+        AiProvider adapter=new AiProvider(){
+            public String name(){return "Test adapter";}
+            public AnalysisReport generateReport(WorkoutSummary s){return new AnalysisReport(name(),NOW,"test");}
+        };
+        assertEquals("Test adapter",new ReportService(adapter).analyze(summary).provider());
+    }
+}

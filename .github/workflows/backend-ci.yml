@@ -1,0 +1,42 @@
+name: Java backend
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: liftlog
+          POSTGRES_USER: liftlog
+          POSTGRES_PASSWORD: local_ci_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U liftlog -d liftlog"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/liftlog
+      DB_USER: liftlog
+      DB_PASSWORD: local_ci_password
+      LIFTLOG_PASSWORD: ci-test-not-a-production-password
+      LIFTLOG_JWT_KEY: ci-test-only-jwt-key-please-never-use-it-in-prod
+      LIFTLOG_RUN_DATABASE_TESTS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: mvn -B verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiftLog-backend
+          path: backend/target/backend-1.0.0.jar
+          if-no-files-found: error

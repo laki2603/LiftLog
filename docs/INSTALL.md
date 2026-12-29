@@ -1,0 +1,67 @@
+# Install LiftLog on your phone
+
+The repository contains source code. No installable binary was built in the creation environment. Start with the GitHub build to obtain one.
+
+## Fast route: GitHub Actions
+
+1. Open [LiftLog on GitHub](https://github.com/laki2603/LiftLog), where the source and build configuration are maintained.
+2. To work on the code locally, clone it:
+
+```sh
+git clone https://github.com/laki2603/LiftLog.git
+cd LiftLog
+```
+
+3. Do not include private exports, keys or .env when committing changes. Confirm the .github/workflows directory is tracked.
+
+4. Open your repo in GitHub. Go to **Actions → Android APK**. A push to main should start it. If needed click **Run workflow**.
+5. Expand the run and check the build logs. After the build step passes, download **LiftLog-debug-APK** in Artifacts.
+6. Extract the downloaded artifact ZIP, which contains `android-app-debug.apk`. Transfer that APK to your Android phone and open it with Files. Choose Install, authorizing the installation source if the OS asks. Only install binaries built from your own reviewed source. Re-disable unknown-source permission afterwards.
+7. Open LiftLog. Start a workout, add a set, mark it complete, and test voice and timer. No backend or AI subscription is required.
+8. If install or build fails, send the exact failed step / Gradle error / Android error and phone model. Do not uninstall the app without exporting a workout backup.
+
+## Use a stable signed APK for daily use
+
+Debug signing keys in fresh hosted runners are not stable. A new debug APK might not update an old one. For personal long-term use, generate and keep a private release key before logging meaningful data.
+
+On a machine with Java keytool:
+
+```sh
+keytool -genkeypair -v -keystore liftlog-private.jks -alias liftlog -keyalg RSA -keysize 3072 -validity 10000
+```
+
+Choose a strong password and back up the keystore and passwords offline. Do not commit the keystore. Add these **GitHub repository Actions secrets**:
+
+- LIFTLOG_KEYSTORE_B64 — base64 of the complete keystore bytes (Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "liftlog-private.jks")))`).
+- LIFTLOG_KEYSTORE_PASSWORD
+- LIFTLOG_KEY_ALIAS — liftlog
+- LIFTLOG_KEY_PASSWORD — key password (could be the store password depending on keystore type)
+
+Run **Actions → Signed personal release → Run workflow**. The workflow signs and verifies the APK and returns the artifact **LiftLog-signed-personal-APK**. It is manual-only, not invoked automatically on every push. Inspect your workflow before putting signing credentials in GitHub secrets; keep workflow write permissions restricted. Alternatively sign the APK locally in Android Studio and keep keys off GitHub completely.
+
+If a debug-signed APK is already installed, export workout JSON and any reports before uninstalling it, then install the personal signed APK and import your workout JSON. Future signed builds must retain the same application ID, same signing key, and increment versionCode. Update Room migrations when schemas change. No app store is required for personal installation; device verification/install restrictions may vary by location, OS and device management.
+
+## Local build instead
+
+Download Android Studio https://developer.android.com/studio and Gradle 8.11.1 https://gradle.org/releases/. Use JDK 21 and Android SDK 35. Set `sdk.dir` in a local.properties file (or ANDROID_HOME). Run:
+
+```sh
+gradle wrapper --gradle-version 8.11.1
+gradle :android-app:assembleDebug
+```
+
+Generated wrapper files can be committed after you create them. The repository does not contain a wrapper JAR. Open the project in Android Studio after the wrapper is present. APK path: android-app/build/outputs/apk/debug/android-app-debug.apk.
+
+For release signing in Android Studio, choose **Build → Generate Signed Bundle / APK → APK** and your private key. Back up the key and use it for every update.
+
+## What is verified
+
+- Locally compiled and ran 44 Java domain checks (including voice example, individual sets, analytics, timer and validation).
+- Config XML/YAML parsed, and Java source syntax checked.
+- No Android SDK/Gradle/Maven available in creation environment: **APK not yet built; backend and handset not tested.**
+- First CI run is required to validate dependency availability, Kotlin/Java Android compilation, Room generated code, backend compilation and tests.
+
+Official references:
+- https://developer.android.com/build/building-cmdline
+- https://developer.android.com/studio/publish/app-signing
+- https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts
