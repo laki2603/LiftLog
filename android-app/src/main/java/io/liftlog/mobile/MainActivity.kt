@@ -410,7 +410,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             SectionTitle("Analysis provider")
             val modes=if(vm.connected)listOf("Offline (Java)","ChatGPT plan","Gemini (browser)","ChatGPT (browser)","Configured backend") else listOf("Offline (Java)","ChatGPT plan","Gemini (browser)","ChatGPT (browser)")
             val mode=vm.aiMode.takeIf{it in modes}?:modes.first()
-            DropdownChoice("Generate report using",mode,modes){vm.setAiMode(it)}
+            DropdownChoice("Generate report using",mode,modes){vm.chooseAiMode(it)}
             when(mode){
                 "Offline (Java)"->{
                     Text("Verified workout statistics and rule-based insights, unlimited and offline.",style=MaterialTheme.typography.bodyMedium)

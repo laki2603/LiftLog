@@ -55,7 +55,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     var planBusy by mutableStateOf(false);private set
     var planWelcome by mutableStateOf(false);private set
     var planPending by mutableStateOf(false);private set
-    fun setAiMode(mode:String){aiMode=mode;prefs.edit().putString("ai_mode",mode).apply()}
+    fun chooseAiMode(mode:String){aiMode=mode;prefs.edit().putString("ai_mode",mode).apply()}
     fun selectPlanModel(slug:String){if(planModels.any{it.slug==slug})planModel=slug}
     fun dismissPlanWelcome(){planWelcome=false;prefs.edit().putBoolean("plan_welcome",true).apply()}
     private suspend fun reloadPlan(){
@@ -79,7 +79,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         try{
             plan.signIn(clientId,openBrowser)
             reloadPlan()
-            setAiMode("ChatGPT plan")
+            chooseAiMode("ChatGPT plan")
             if(!prefs.getBoolean("plan_welcome",false))planWelcome=true
             planModels=emptyList();planModel=null
             loadPlanModels()
