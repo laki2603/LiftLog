@@ -1,6 +1,6 @@
 # Install LiftLog on your phone
 
-The repository contains source code. No installable binary was built in the creation environment. Start with the GitHub build to obtain one.
+The repository contains source code and GitHub Actions builds an installable debug APK. Open the [Android APK workflow](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) to download the latest successful artifact.
 
 ## Fast route: GitHub Actions
 
@@ -58,8 +58,9 @@ For release signing in Android Studio, choose **Build → Generate Signed Bundle
 
 - Locally compiled and ran 44 Java domain checks (including voice example, individual sets, analytics, timer and validation).
 - Config XML/YAML parsed, and Java source syntax checked.
-- No Android SDK/Gradle/Maven available in creation environment: **APK not yet built; backend and handset not tested.**
-- First CI run is required to validate dependency availability, Kotlin/Java Android compilation, Room generated code, backend compilation and tests.
+- GitHub CI resolved dependencies, built the debug APK, compiled the instrumentation-test APK, and successfully built and tested the Java/PostgreSQL backend.
+- Android lint flagged an API-27 theme attribute in the first successful APK build; this attribute was removed from the base theme in the next revision. Check the latest workflow status.
+- Emulator and handset acceptance have not been run; use the device acceptance checklist before daily use.
 
 Official references:
 - https://developer.android.com/build/building-cmdline

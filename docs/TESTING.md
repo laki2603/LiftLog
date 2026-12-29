@@ -3,8 +3,9 @@
 ## Local execution result
 - PASS: 44 dependency-free Java domain assertions via scripts/test-core.sh, on Java 21 compiler module using Java 17 source/target.
 - PASS: 34 Java sources parsed for syntax (backend symbols not resolved), 6 XML and 6 YAML config files parsed before documentation files were added.
-- Not executed: Android Gradle compilation, Android lint, Room annotation processing, Maven dependency resolution, backend Spring startup, PostgreSQL tests, emulator/device instrumentation. Build tools/SDK not in current environment. No APK was generated.
-- CI includes Gradle unit tests, compile and lint, optional emulator instrumentation workflow, Maven tests with disposable PostgreSQL. A CI pass is required, not assumed.
+- GitHub CI: Android Gradle compilation, Java unit tests, Room annotation processing, APK creation and instrumentation-test APK compilation succeeded in [build #3](https://github.com/laki2603/LiftLog/actions/runs/52548955691). Lint identified an API-27 theme attribute; the next revision removes it. Inspect the latest CI run for verification.
+- Maven CI: dependency resolution, build, Spring startup and PostgreSQL integration tests succeeded.
+- Not executed: emulator/physical-device instrumentation, handset installation, external AI calls and signed-update acceptance. CI includes a manual emulator instrumentation workflow.
 
 ## Device acceptance checklist
 - [ ] Install generated APK on Android 8+; startup free/no credential request.
@@ -26,4 +27,4 @@
 ## Implemented vs deferred
 Implemented source: manual, assisted, voice-preview logging, timestamps, per-set data, clock/rest timer, history, exercises/routines, offline report, chart/PNG/PDF export, CSV/JSON, measurements, optional backend JWT/sync, configurable Spring AI Gemini adapter, CI.
 
-Deferred/not validated: automatic Plus inference (official eligibility), actual Android install/build, automatic physical rep recognition, photo/media assets, full calendar view and scheduling reminders, rich plateau algorithms, AI coaching, wearable sync, actual payment integration, multiple account migration and sync resolution UI, broad commercial security review. No claims of instant production readiness.
+Deferred/not validated: automatic Plus inference (official eligibility), actual Android device installation, automatic physical rep recognition, photo/media assets, full calendar view and scheduling reminders, rich plateau algorithms, AI coaching, wearable sync, actual payment integration, multiple account migration and sync resolution UI, broad commercial security review. No claims of instant production readiness.

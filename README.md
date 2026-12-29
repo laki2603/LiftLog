@@ -1,16 +1,16 @@
 # LiftLog — offline-first workout tracker
 
-LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. This is a source-ready first implementation, **not a verified APK release**. The shared Java core passed local checks; Android and server builds must pass the included GitHub workflows before claiming they are working.
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. This is an initial test release; real-phone acceptance and stable personal release signing remain to be completed.
 
 ## Quick start
 
 1. Clone the project from [GitHub](https://github.com/laki2603/LiftLog) or download its source as a ZIP.
-2. Run **Actions → Android APK**. The workflow installs the SDK and Gradle, runs Java tests, compiles the APK and instrumentation-test APK, uploads the debug APK, then runs lint.
+2. Run **Actions → Android APK**. The workflow installs the SDK and Gradle, runs Java tests, compiles and uploads the debug APK, compiles the instrumentation-test APK, then runs lint.
 3. Download **LiftLog-debug-APK** from the successful build's Artifacts. Extract its ZIP, transfer `android-app-debug.apk` to an Android 8+ phone, and install from Files. Android may request permission for that specific installation source.
 4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
 5. Use a stable personal signing key for long-term updates. See [installation and release guide](docs/INSTALL.md).
 
-**Build status:** local Java domain checks passed (44 assertions). Android SDK, Gradle and Maven were not available in the creation environment, so Android, Spring, PostgreSQL integration and actual-device tests have not been executed. CI is the next validation gate.
+**Build status:** 44 local Java domain assertions passed. [Android build #3](https://github.com/laki2603/LiftLog/actions/runs/52548955691) compiled and uploaded the debug APK and compiled instrumentation tests; lint then flagged an API-27 theme attribute, removed in the subsequent source revision. [Backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) passed Java and PostgreSQL integration tests. See [latest Android builds](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) for current verification. Device/emulator acceptance has not been run.
 
 ## Features in the source
 
@@ -77,7 +77,7 @@ flowchart LR
 | backend | Java 25, Spring Boot 4.2.1, Spring AI 2.1.1, Spring Security, JDBC, Flyway, PostgreSQL |
 | CI | GitHub Actions standard hosted runners |
 
-Version pins are explicit and intended for compatibility rather than chasing every latest Android library. Dependency resolution is pending CI.
+Version pins are explicit and intended for compatibility rather than chasing every latest Android library. The Android and backend dependencies resolved in GitHub CI.
 
 **Architecture choices:** hand-written constructor DI at composition roots instead of Hilt; thin HTTPS gateway instead of Retrofit/OkHttp; JDBC aggregate snapshots instead of JPA/Hibernate for cloud sync. Room is relational on device. These simplify failure handling and dependencies while keeping changeable interfaces. No microservices are needed for a personal app.
 
@@ -139,7 +139,7 @@ Check provider eligibility, pricing and quota yourself. The request counter rese
 
 ## Current limitations and next milestones
 
-- The APK and server have not been compiled or tested in the creation environment; run CI and device acceptance before relying on them.
+- The debug APK and server JAR have been built in CI; real-device acceptance, signed-update checks and external AI inference remain unverified.
 - Voice is a conservative, English-first grammar: unknown instructions require typed/manual input. No always-listening wake word, sensor-based rep counting, or smartwatch integration.
 - Timer state restores on reopen; notifications need permission and Android may delay approximate alarms in Doze. Force-stop or reboot can prevent an alert until the app is reopened; no background exact-alarm guarantee.
 - Workout JSON backup covers workout sessions/sets only, not reports, templates, body measurements, photos or signing secrets. Import merges new IDs and skips existing IDs. Export reports independently as PDF.
