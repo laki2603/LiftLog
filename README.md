@@ -1,0 +1,163 @@
+# LiftLog — offline-first workout tracker
+
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. This is a source-ready first implementation, **not a verified APK release**. The shared Java core passed local checks; Android and server builds must pass the included GitHub workflows before claiming they are working.
+
+## Quick start
+
+1. Clone the project from [GitHub](https://github.com/laki2603/LiftLog) or download its source as a ZIP.
+2. Run **Actions → Android APK**. The workflow installs the SDK and Gradle, runs Java tests, compiles the APK and instrumentation-test APK, uploads the debug APK, then runs lint.
+3. Download **LiftLog-debug-APK** from the successful build's Artifacts. Extract its ZIP, transfer `android-app-debug.apk` to an Android 8+ phone, and install from Files. Android may request permission for that specific installation source.
+4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
+5. Use a stable personal signing key for long-term updates. See [installation and release guide](docs/INSTALL.md).
+
+**Build status:** local Java domain checks passed (44 assertions). Android SDK, Gradle and Maven were not available in the creation environment, so Android, Spring, PostgreSQL integration and actual-device tests have not been executed. CI is the next validation gate.
+
+## Features in the source
+
+| Area | Implementation |
+|---|---|
+| Logging | Per-session exercises, independent weight/reps per set, planned vs completed, auto date/time, edit history, set types, RIR, notes |
+| Assisted input | Preset routines, custom exercises, previous set defaults, repeat workout, save routine |
+| Voice | Android speech recognition, English command parser, typed fallback, preview and confirmation; on-device recognition preferred when available |
+| Timers | Workout elapsed clock; customizable rest timer, pause/resume/reset/extend, restore state, auto rest, notification alarm |
+| History | Search sessions by workout or exercise, edit, repeat, delete |
+| Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, comparisons to previous period, body weight/waist |
+| AI | Local Java reports, summary prompt export to ChatGPT/Gemini, paste/save external response, optional Spring AI Gemini adapter |
+| Exports | Completed/planned workout JSON backup and restore, CSV, report PDF, volume graph PNG |
+| Optional backend | Authenticated personal sync over HTTPS, optimistic aggregate version, retry operation IDs, conflict protects local records, Spring Security JWT, Flyway/PostgreSQL, configurable report provider |
+| Quality setup | Java smoke checks and JUnit, Room instrumentation test, backend PostgreSQL test, CI APK/server workflows, stable signing workflow |
+
+## Use in the gym
+
+1. Start a workout, set a name or use a preset.
+2. Add an exercise and target sets/reps. Previous weights can be reused, but sets are **not** marked performed automatically.
+3. Enter weight and actual repetitions for each set. Use 0 kg for an exercise with no external load. Tap check to complete the set (or Save for a draft). The timer starts after a new completed set if auto-rest is enabled.
+4. Tap the top microphone (or Command) to input a supported natural-language command. Verify interpreted data before Apply.
+5. Finish session to save its end time. Drafts survive reopening. Edit date/time or notes as needed.
+6. See Progress, export a chart, produce an offline report or open the AI of your choice.
+
+Example: `chest day bench press 15 reps 3 set 1set 20kg` creates a three-set plan, target 15 reps, first weight 20 kg, no completed sets unless you explicitly mark complete. Then `first set complete 20 kg 15 reps`, `second set 25 kg 12 reps completed`, `start two-minute break`, `add 30 seconds`, `finish workout`.
+
+English recognition depends on device service availability. If on-device speech is unavailable, the platform recognition service may use internet/audio processing according to that service's policy. The microphone is only active after a tap; typed commands work without speech.
+
+## AI without additional billing
+
+- **Default:** unlimited local deterministic analytics. The app counts completed sets and does not estimate unrecorded data.
+- **ChatGPT Plus:** tap *Copy summary & open ChatGPT*, paste the generated prompt in your existing account, and paste the response back. This manual flow does not use the separately billed API. Consumer chat limits apply.
+- **Gemini:** similar manual flow; optional developer API adapter in the backend. Keep an eligible free-only API project without paid billing. Free quotas and eligibility may change.
+- **Automatic ChatGPT plan inference:** not implemented or verified. Official Sign in with ChatGPT plan access is conditional on integration eligibility. Do not use unofficial cookies, account credentials, or session scraping. Add an authorized adapter after validating the official OAuth/Responses API flow and terms.
+- The application never activates a paid fallback. External server inference is off by default and requires explicit server configuration, a per-call user action and a bounded daily request counter. A configured API key from a billing-enabled project could incur provider charges; the server cannot verify a provider's billing plan.
+- Native, deterministic charts do not require an AI image quota.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  M[Manual / template / voice] --> VM[Compose ViewModel]
+  VM --> E[Java WorkoutEditor / command use cases]
+  E --> D[Immutable domain records]
+  VM --> RP[WorkoutRepository / MobileStore]
+  RP --> R[(Room)]
+  VM --> A[AnalyticsEngine]
+  A --> S[WorkoutSummary]
+  S --> AP[AiProvider]
+  AP --> L[Offline report]
+  AP --> G[Optional backend adapter]
+  S --> H[ReportHandoff]
+  H --> C[ChatGPT / Gemini UI]
+  VM --> SY[SyncLocalStore / CloudGateway]
+  SY --> API[Spring Boot + JWT]
+  API --> DB[(PostgreSQL)]
+```
+
+| Module | Technology |
+|---|---|
+| core-domain | Dependency-free Java 17 target, shared with mobile and Java 25 server |
+| android-app | Kotlin 2.1.20, Compose Material 3, Android Gradle Plugin 8.9.2, Gradle 8.11.1, Room 2.7.1, target/compile API 35, minimum API 26 |
+| backend | Java 25, Spring Boot 4.2.1, Spring AI 2.1.1, Spring Security, JDBC, Flyway, PostgreSQL |
+| CI | GitHub Actions standard hosted runners |
+
+Version pins are explicit and intended for compatibility rather than chasing every latest Android library. Dependency resolution is pending CI.
+
+**Architecture choices:** hand-written constructor DI at composition roots instead of Hilt; thin HTTPS gateway instead of Retrofit/OkHttp; JDBC aggregate snapshots instead of JPA/Hibernate for cloud sync. Room is relational on device. These simplify failure handling and dependencies while keeping changeable interfaces. No microservices are needed for a personal app.
+
+## Build and test
+
+### Android (local)
+
+Install Android Studio (or Android SDK + JDK 21 + Gradle 8.11.1). Set Android SDK path in `local.properties` (ignored). Install SDK platform 35 and build tools 35.0.0. From project root with Gradle on PATH:
+
+```sh
+gradle :core-domain:test :android-app:assembleDebug
+gradle :android-app:lintDebug
+gradle :android-app:connectedDebugAndroidTest  # requires an emulator or phone via adb
+```
+
+This archive includes Gradle build files but no wrapper binary or Gradle distribution. Generate an official wrapper with `gradle wrapper --gradle-version 8.11.1` once Gradle is installed; then commit the generated wrapper files. GitHub CI provisions Gradle directly without needing a wrapper.
+
+### Domain-only
+
+```sh
+bash scripts/test-core.sh
+```
+
+Requires Java 17+ compiler; in a trimmed JRE with the compiler module the script uses the module entry point. Tests can also run via Gradle or Maven.
+
+### Optional backend
+
+Install Java 25, Maven and PostgreSQL, or use Docker Engine with Compose.
+
+```sh
+cp .env.example .env
+# Edit .env to provide DB_PASSWORD, LIFTLOG_PASSWORD (16+ characters),
+# and LIFTLOG_JWT_KEY (random, >=32 bytes). Never commit secrets.
+docker compose up --build
+```
+
+The Docker Compose server binds to localhost on port 8080. API health check: `http://localhost:8080/actuator/health`. For the phone, use an owner-operated HTTPS reverse proxy/host, then configure URL and sign in from Settings. The Android client blocks cleartext HTTP and cross-host redirects. Login issues a 12-hour JWT; sign in again when it expires. Single-owner personal deployment only; no public signup.
+
+```sh
+mvn -B -pl backend -am -DskipTests package
+```
+
+Use environment variables from `.env.example` when launching outside Compose. Run database integration tests only with an isolated test database and `LIFTLOG_RUN_DATABASE_TESTS=true`. Workflow provisions disposable PostgreSQL.
+
+### Optional Gemini server inference
+
+Only if you deliberately set up an eligible zero-billing Gemini developer project:
+
+```dotenv
+LIFTLOG_AI_PROVIDER=gemini
+LIFTLOG_EXTERNAL_AI_ENABLED=true
+SPRING_AI_MODEL_CHAT=google-genai
+GEMINI_API_KEY=<your own secret>
+GEMINI_MODEL=<free-tier eligible model>
+LIFTLOG_AI_DAILY_LIMIT=5
+```
+
+Check provider eligibility, pricing and quota yourself. The request counter reserves a slot before inference and counts failures. No automatic paid fallback. Disconnect from the backend or return to offline mode anytime.
+
+## Current limitations and next milestones
+
+- The APK and server have not been compiled or tested in the creation environment; run CI and device acceptance before relying on them.
+- Voice is a conservative, English-first grammar: unknown instructions require typed/manual input. No always-listening wake word, sensor-based rep counting, or smartwatch integration.
+- Timer state restores on reopen; notifications need permission and Android may delay approximate alarms in Doze. Force-stop or reboot can prevent an alert until the app is reopened; no background exact-alarm guarantee.
+- Workout JSON backup covers workout sessions/sets only, not reports, templates, body measurements, photos or signing secrets. Import merges new IDs and skips existing IDs. Export reports independently as PDF.
+- Cloud sync is explicit, single-owner, snapshot-based; conflicts preserve local edits and report a count, but no automatic conflict resolution UI, incremental paging or multi-account migration yet. Use one backend/account for a database; backup before changing it.
+- Exercise library is a curated list with custom entries; no videos, progress photos, exercise instructions, wearable integration, push reminders or automatic payment processing.
+- Subscription policy and provider ports are planned extension points; no billing or purchase API. No guaranteed commercial hosting or inference at zero cost.
+- Estimated 1RM is a proxy, not a measurement or recommendation. Compare like-for-like exercise technique, units and repetitions. Not medical or training prescription.
+- Android accessibility, real-device performance and speech recognition need acceptance tests.
+
+See [HLD](docs/HLD.md), [LLD](docs/LLD.md), [feature and acceptance matrix](docs/TESTING.md), [API](docs/openapi.yml), and [provider switching](docs/EXTENDING.md).
+
+## Portfolio
+
+Use accurate resume claims only after builds/tests pass. Screenshots can be captured from your installed version. Example after validation:
+
+- Built an offline-first Android workout tracker with shared Java domain services, Kotlin/Jetpack Compose screens and Room.
+- Applied SOLID and Ports/Adapters to isolate AI, voice, time and persistence.
+- Developed optional Spring Boot/PostgreSQL sync with JWT authentication, version checks and configurable AI adapters.
+- Automated Android builds and Java tests with GitHub Actions.
+
+No open-source license has been selected. A public repository does not itself grant permission to reuse the code.
