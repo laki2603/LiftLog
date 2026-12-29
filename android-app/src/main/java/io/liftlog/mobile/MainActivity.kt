@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import android.app.Activity
+import android.speech.RecognizerIntent
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +40,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.liftlog.core.*
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -70,11 +76,32 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
     val snackbar=remember{SnackbarHostState()}
     var typed by remember{mutableStateOf(false)}
     var commandText by remember{mutableStateOf("")}
+    var voiceFailure by remember{mutableStateOf<String?>(null)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
     LaunchedEffect(Unit){while(true){now=System.currentTimeMillis();delay(250)}}
-    DisposableEffect(Unit){onDispose{speech.close()}}
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(speech,lifecycle){
+        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP){speech.close();vm.listening=false}}
+        lifecycle.addObserver(observer)
+        onDispose{lifecycle.removeObserver(observer);speech.close();vm.listening=false}
+    }
     LaunchedEffect(vm.message){vm.message?.let{snackbar.showSnackbar(it);vm.message=null}}
-    fun listen(){vm.listening=true;speech.listen({vm.parseVoice(it)},{vm.listening=false;vm.message=it})}
+    fun listen(){if(!vm.listening){vm.listening=true;speech.listen({vm.parseVoice(it)},{vm.listening=false;voiceFailure=it})}}
+    val systemVoice=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        vm.listening=false
+        val recognized=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if(result.resultCode==Activity.RESULT_OK&&!recognized.isNullOrBlank())vm.parseVoice(recognized)
+        else if(result.resultCode==Activity.RESULT_OK)voiceFailure="No speech returned by the system service."
+    }
+    fun launchSystemVoice(){
+        speech.close();vm.listening=false;voiceFailure=null
+        try{systemVoice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
+            putExtra(RecognizerIntent.EXTRA_PROMPT,"Say your LiftLog command")
+        })}catch(_:Exception){vm.message="System voice is unavailable. Type your command instead.";typed=true}
+    }
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)listen() else vm.message="Microphone permission denied. You can type commands."}
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){vm.message=if(it)"Timer alerts enabled" else "Timer works in the app without notifications"}
     var savePayload by remember{mutableStateOf("")}
@@ -89,7 +116,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             Row(verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(40.dp).background(lime,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text("LL",color=Color(0xFF202B0D),fontWeight=FontWeight.Black,fontSize=18.sp)}
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)){Text("LIFTLOG",fontSize=20.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp);Text(clock(now)+"  •  LOCAL FIRST",fontSize=10.sp,letterSpacing=1.1.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                Column(Modifier.weight(1f)){Text("LIFTLOG",fontSize=20.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp);Text(clock(now)+" • OFFLINE",fontSize=10.sp,letterSpacing=.4.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)}
                 TextButton(onClick={typed=true}){Text("Command")}
                 FilledIconButton(onClick={if(vm.listening){speech.close();vm.listening=false}else if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen()else mic.launch(Manifest.permission.RECORD_AUDIO)}){Icon(if(vm.listening)Icons.Default.Close else Icons.Default.Mic,"Voice command")}
             }
@@ -111,6 +138,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             }
         }
     }
+    voiceFailure?.let{error->AlertDialog(onDismissRequest={voiceFailure=null},title={Text("Voice input")},text={Text(error+" System voice uses your device speech service and may send audio over the internet.")},confirmButton={Button({launchSystemVoice()}){Text("Try system voice")}},dismissButton={TextButton({voiceFailure=null;typed=true}){Text("Type instead")}})}
     if(typed)AlertDialog(onDismissRequest={typed=false},title={Text("Workout command")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Say or type: chest day, bench press, 15 reps, 3 sets, first set 20 kg.")
         OutlinedTextField(commandText,{commandText=it},label={Text("Command")},modifier=Modifier.fillMaxWidth())
@@ -154,9 +182,21 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
     var finish by remember{mutableStateOf(false)}
     var saveRoutine by remember{mutableStateOf(false)}
     var routineName by remember{mutableStateOf("")}
+    var leave by remember{mutableStateOf<Workout?>(null)}
+    fun goBack(){current?.let{if(it.finished())vm.leaveSession(it.id())else leave=it}}
+    BackHandler(enabled=current!=null){if(!vm.busy)goBack()}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         if(current==null){
             item{PageTitle("Make today count.","Start from scratch or load a routine.")}
+            val draft=vm.draft
+            if(draft!=null){
+                item{Panel{
+                    SectionTitle("Unfinished workout")
+                    Text(draft.title());Text("${draft.completedSets()} completed sets • ${dateTime(draft.startedAt())}")
+                    Button({vm.open(draft)},Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Resume workout")}
+                    if(draft.canDiscardDraft())OutlinedButton({leave=draft},Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Discard empty session")}
+                }}
+            }else{
             item{Panel{
                 Text("START WORKOUT",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
                 OutlinedTextField(title,{title=it},modifier=Modifier.fillMaxWidth(),label={Text("Workout name (optional)")},singleLine=true)
@@ -171,8 +211,12 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                 items(vm.templates,key={it.id}){t->Panel{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(t.name,fontWeight=FontWeight.Bold);Text("Reusable workout plan",style=MaterialTheme.typography.bodySmall)};TextButton({vm.useTemplate(t)}){Text("Start")};IconButton({vm.deleteTemplate(t)}){Icon(Icons.Default.Delete,"Delete routine")}}}}
             }
             vm.workouts.firstOrNull{it.finished()}?.let{last->item{Panel{SectionTitle("Repeat previous");Text(last.title());OutlinedButton({vm.repeat(last)},Modifier.fillMaxWidth()){Text("Repeat sets and weights")}}}}
+            }
         }else{
-            item{PageTitle(current.title(),dateTime(current.startedAt()))}
+            item{Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton({goBack()},enabled=!vm.busy){Icon(Icons.Default.ArrowBack,"Back to workout start")}
+                Column(Modifier.weight(1f)){PageTitle(current.title(),dateTime(current.startedAt()))}
+            }}
             item{Panel{
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                     Text(if(current.finished())"SAVED SESSION" else "ACTIVE SESSION",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
@@ -184,7 +228,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                     Metric("Volume",fmt(current.volume()),Modifier.weight(1f))
                 }
                 LinearProgressIndicator(progress={val total=current.exercises().sumOf{it.sets().size};if(total==0)0f else current.completedSets().toFloat()/total},modifier=Modifier.fillMaxWidth())
-                if(current.finished())TextButton({vm.returnToDraft()}){Text("Return to active session / start new")}
+                TextButton({goBack()},enabled=!vm.busy){Text(if(current.finished())"Back to workout start" else "Leave session")}
             }}
             item{RestTimerPanel(vm,now)}
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){SectionTitle("Exercises");Spacer(Modifier.weight(1f));FilledTonalButton({addDialog=true}){Icon(Icons.Default.Add,null);Text("Add")}}}
@@ -197,6 +241,13 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             }}
         }
         item{Spacer(Modifier.height(12.dp))}
+    }
+    leave?.let{w->
+        val empty=w.canDiscardDraft()
+        AlertDialog(onDismissRequest={leave=null},title={Text("Leave ${w.title()}?")},
+            text={Text(if(empty)"Keep this draft to resume later, or discard the session if you started it by mistake. No completed sets have been recorded." else "Your recorded sets are saved. Keep this draft and resume it later, or continue the current workout.")},
+            confirmButton={TextButton({leave=null;vm.leaveSession(w.id())}){Text("Keep draft")}},
+            dismissButton={Row{if(empty)TextButton({leave=null;vm.leaveSession(w.id(),true)}){Text("Discard")};TextButton({leave=null}){Text("Continue")}}})
     }
     if(addDialog)AddExerciseDialog(vm,onClose={addDialog=false})
     if(current!=null&&editMeta)SessionEditDialog(current,{editMeta=false}){n,t,notes->vm.editMeta(n,t,notes);editMeta=false}

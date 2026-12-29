@@ -33,3 +33,10 @@ Deferred/not validated: automatic Plus inference (official eligibility), actual 
 ### Version 2 personal ChatGPT plan (manual, opt-in)
 
 On an Android device, record two workouts with comparable repetitions and inspect the chosen range, then select ChatGPT plan. Verify system browser consent, cancellation, timeout, correct signed-in email, eligible model list, confirmation before any data leaves the device, completed report stored locally, switching account, revocation/sign-out and offline fallback. Do not enter passwords in LiftLog. Check Manage usage before inference; provider plan eligibility and quota apply. Native sign-in and live inference remain unverified until device acceptance; CI only exercises local identity verification, never calls an AI provider. Gemini browser mode uses copy/paste and the user's own signed-in account.
+
+
+### Version 2.0.1 mobile acceptance
+
+- Start a preset, tap the in-app back arrow and device Back; verify Continue, Keep draft and Discard choices. Discard the empty draft and confirm it no longer appears in History. Start another session.
+- Complete one set, leave and keep the draft, resume from the Workout home or History, and confirm the set and weight are unchanged. Discard must be unavailable from Back for a completed set. No duplicate unfinished session.
+- Tap microphone repeatedly, cancel and immediately restart; no stale preview or overlapping listener. If busy, the recognizer is released and retried once after a delay. If it still fails, use the system speech activity or typed command. Verify speech preview before saving, permission denial, cancellation, and leaving the app while listening. Test with the actual phone's installed speech service; unavailable or incompatible system recognizers may still fail.

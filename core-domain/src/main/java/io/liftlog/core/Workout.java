@@ -17,6 +17,8 @@ public record Workout(String id, String title, long startedAt, Long endedAt, lon
     }
     public boolean finished() { return endedAt!=null; }
     public int completedSets() { return exercises.stream().mapToInt(e->(int)e.sets().stream().filter(WorkoutSet::completed).count()).sum(); }
+    /** Safe discard affordance: never drop completed training through Back. */
+    public boolean canDiscardDraft() { return !finished() && completedSets()==0; }
     public double volume() { return exercises.stream().flatMap(e->e.sets().stream()).mapToDouble(WorkoutSet::volume).sum(); }
     public Workout withExercises(List<WorkoutExercise> values,long now) { return new Workout(id,title,startedAt,endedAt,now,notes,values); }
 }

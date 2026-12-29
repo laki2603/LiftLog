@@ -104,6 +104,18 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         message="ChatGPT report saved"
     }
     val active:Workout? get()=workouts.firstOrNull{it.id()==activeId}
+    val draft:Workout? get()=workouts.firstOrNull{!it.finished()}
+    /** Only an empty unfinished session can be discarded via Back. Completed work is never silently lost. */
+    fun leaveSession(id:String,discard:Boolean=false)=job{
+        val w=workouts.firstOrNull{it.id()==id}?:return@job
+        require(activeId==id||activeId==null){"Session changed; reopen it to continue"}
+        if(discard){
+            require(w.canDiscardDraft()){"Only a draft with no completed sets can be discarded here"}
+            withContext(Dispatchers.IO){repo.delete(id)}
+            reload();updateTimer(timer.reset());message="Empty session discarded"
+        }else if(!w.finished())message="Draft saved. Resume from Workout or History."
+        activeId=null;selectedExerciseId=null;tab="Workout"
+    }
     val catalog:List<ExerciseCatalog.Entry> get()=ExerciseCatalog.standard().entries()+custom.map{ExerciseCatalog.Entry(it.muscle,it.name,listOf(it.name.lowercase()))}
     init{job {
         reload()
@@ -134,7 +146,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     }
     private fun change(fn:(Workout)->Workout)=job{val w=active?:throw IllegalStateException("Start a workout first");persist(fn(w))}
     fun start(title:String)=job{
-        require(active==null||active!!.finished()){"Finish or continue the active workout first"}
+        require(draft==null){"Finish, resume or discard the existing draft first"}
         persist(editor.start(title));selectedExerciseId=null;tab="Workout"
     }
     fun repeat(w:Workout)=job{
@@ -146,7 +158,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     fun returnToDraft(){val w=workouts.firstOrNull{!it.finished()};activeId=w?.id();selectedExerciseId=w?.exercises()?.lastOrNull()?.id()}
     fun editMeta(title:String,started:Long,notes:String)=change{editor.metadata(it,title,started,notes)}
     fun addExercise(muscle:String,name:String,count:Int,reps:Int?,reuse:Boolean)=job{
-        var w=active?:editor.start("$muscle day")
+        var w=active?:draft?:editor.start("$muscle day")
         w=editor.addExercise(w,muscle,name,count,reps,null,defaultRest,"MANUAL")
         val e=w.exercises().last()
         if(reuse){
@@ -211,8 +223,9 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
             VoiceCommand.Action.UNKNOWN->throw IllegalArgumentException("Command not recognized. Try a simpler phrase.")
             else->{
                 if(active?.finished()==true&&c.action()!=VoiceCommand.Action.START) throw IllegalStateException("Open an active workout before using voice logging")
-                val previous=if(active?.finished()==true)null else active
-                val next=setExecutor.execute(previous,selectedExerciseId,c,completed)
+                val previous=if(active?.finished()==true)draft else active?:draft
+                val target=if(previous?.id()==activeId)selectedExerciseId else previous?.exercises()?.lastOrNull()?.id()
+                val next=setExecutor.execute(previous,target,c,completed)
                 persist(next)
                 if(c.action()==VoiceCommand.Action.ADD_EXERCISE)selectedExerciseId=next.exercises().last().id()
                 if(completed&&next.completedSets()>(previous?.completedSets()?:0)&&autoRest)updateTimer(RestTimer.ready((next.exercises().firstOrNull{it.id()==selectedExerciseId}?.restSeconds()?:defaultRest).toLong()).start(now))

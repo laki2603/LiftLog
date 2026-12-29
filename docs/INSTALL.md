@@ -17,7 +17,7 @@ cd LiftLog
 4. Open your repo in GitHub. Go to **Actions → Android APK**. A push to main should start it. If needed click **Run workflow**.
 5. Expand the run and check the build logs. After the build step passes, download **LiftLog-debug-APK** in Artifacts.
 6. Extract the downloaded artifact ZIP, which contains `LiftLog.apk`. Transfer that APK to your Android phone and open it with Files. Choose Install, authorizing the installation source if the OS asks. Only install binaries built from your own reviewed source. Re-disable unknown-source permission afterwards.
-7. Open LiftLog. Start a workout, add a set, mark it complete, and test voice and timer. No backend or AI subscription is required.
+7. Open LiftLog. Start a workout accidentally and tap Back; choose Discard or Keep draft. Resume a draft with completed sets, and test voice, the system voice fallback and timer. No backend or AI subscription is required.
 8. If install or build fails, send the exact failed step / Gradle error / Android error and phone model. Do not uninstall the app without exporting a workout backup.
 
 ## Use a stable signed APK for daily use
@@ -56,9 +56,9 @@ For release signing in Android Studio, choose **Build → Generate Signed Bundle
 
 ## What is verified
 
-- Locally compiled and ran 68 Java domain checks (including voice example, individual sets, analytics, timer and validation).
+- Locally compiled and ran 71 Java domain checks (including voice example, individual sets, analytics, timer and validation).
 - Config XML/YAML parsed, and Java source syntax checked.
-- The previous release passed Android and backend CI. Check the latest Android and backend build for 2.0; live plan authentication and inference are not yet verified.
+- The previous release passed Android and backend CI. Check the latest Android and backend build for 2.0.1; live plan authentication and inference are not yet verified.
 - Android lint flagged an API-27 theme attribute in the first successful APK build; this attribute was removed from the base theme in the next revision. Check the latest workflow status.
 - Emulator and handset acceptance have not been run; use the device acceptance checklist before daily use.
 

@@ -1,6 +1,6 @@
 # LiftLog — offline-first workout tracker
 
-LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.0 is a personal test release; real-phone acceptance and stable personal release signing remain to be completed.
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.0.1 is a personal test release; real-phone acceptance and stable personal release signing remain to be completed.
 
 ## Quick start
 
@@ -10,15 +10,15 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
 5. Use a stable personal signing key for long-term updates. See [installation and release guide](docs/INSTALL.md).
 
-**Build status:** 68 local Java domain assertions passed for 2.0. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
+**Build status:** 71 local Java domain assertions passed for 2.0.1. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
 
 ## Features in the source
 
 | Area | Implementation |
 |---|---|
-| Logging | Per-session exercises, independent weight/reps per set, planned vs completed, auto date/time, edit history, set types, RIR, notes |
+| Logging | Per-session exercises, independent weight/reps per set, planned vs completed, auto date/time, edit history, set types, RIR, notes, safe Back / leave-draft / discard-empty flow |
 | Assisted input | Preset routines, custom exercises, previous set defaults, repeat workout, save routine |
-| Voice | Android speech recognition, English command parser, typed fallback, preview and confirmation; on-device recognition preferred when available |
+| Voice | Android speech recognition, English command parser, typed fallback, preview and confirmation; on-device recognition preferred when available; single-flight lifecycle, one busy retry, explicit system-voice fallback |
 | Timers | Workout elapsed clock; customizable rest timer, pause/resume/reset/extend, restore state, auto rest, notification alarm |
 | History | Search sessions by workout or exercise, edit, repeat, delete |
 | Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, equal-length period comparisons, calendar-week volume, non-warm-up muscle distribution, recorded RIR, matched-rep trends and cautious flat-load observations, body weight/waist |
@@ -33,12 +33,12 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 2. Add an exercise and target sets/reps. Previous weights can be reused, but sets are **not** marked performed automatically.
 3. Enter weight and actual repetitions for each set. Use 0 kg for an exercise with no external load. Tap check to complete the set (or Save for a draft). The timer starts after a new completed set if auto-rest is enabled.
 4. Tap the top microphone (or Command) to input a supported natural-language command. Verify interpreted data before Apply.
-5. Finish session to save its end time. Drafts survive reopening. Edit date/time or notes as needed.
+5. Finish session to save its end time. Tap the back arrow, phone Back or Leave session to keep a draft or discard a session with zero completed sets. Resume from Workout or History. Starting a second draft is blocked. Drafts survive reopening. Edit date/time or notes as needed.
 6. See Progress, export a chart, produce an offline report or open the AI of your choice.
 
 Example: `chest day bench press 15 reps 3 set 1set 20kg` creates a three-set plan, target 15 reps, first weight 20 kg, no completed sets unless you explicitly mark complete. Then `first set complete 20 kg 15 reps`, `second set 25 kg 12 reps completed`, `start two-minute break`, `add 30 seconds`, `finish workout`.
 
-English recognition depends on device service availability. If on-device speech is unavailable, the platform recognition service may use internet/audio processing according to that service's policy. The microphone is only active after a tap; typed commands work without speech.
+English recognition depends on device service availability. If on-device speech is unavailable, the platform recognition service may use internet/audio processing according to that service's policy. The microphone is only active after a tap; typed commands work without speech. Error 8 (busy) gets a single delayed retry after releasing the recognizer; if speech still fails, choose the system speech activity with an explicit network/audio disclosure or type the command. Device speech service availability still needs on-phone testing.
 
 ## AI without additional billing
 
@@ -137,6 +137,11 @@ LIFTLOG_AI_DAILY_LIMIT=5
 ```
 
 Check provider eligibility, pricing and quota yourself. The request counter reserves a slot before inference and counts failures. No automatic paid fallback. Disconnect from the backend or return to offline mode anytime.
+
+## Changes in v2
+
+- 2.0.0: advanced analytics and optional ChatGPT plan account connection, provider selection, named `LiftLog.apk`.
+- 2.0.1: Back / Leave session with safe discard for empty drafts and resume without data loss; recognizer lifecycle correction and system voice fallback for busy errors. No database migration needed.
 
 ## Current limitations and next milestones
 

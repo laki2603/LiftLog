@@ -16,11 +16,13 @@ class DomainTest {
         assertEquals(20.0,w.exercises().get(0).sets().get(0).weightKg());
         assertNull(w.exercises().get(0).sets().get(1).weightKg());
         assertEquals(0,w.completedSets());
+        assertTrue(w.canDiscardDraft());
     }
     @Test void completedOnlyAndRepeatIsPlan(){
         var w=editor.addExercise(editor.start("Chest"),"Chest","Bench Press",3,15,20.0,90,"MANUAL");
         w=editor.updateSet(w,w.exercises().get(0).id(),1,20.0,15,true,"MANUAL","WORKING",null);
         assertEquals(300.0,w.volume());
+        assertFalse(w.canDiscardDraft());
         var result=new LocalAnalytics(ZoneId.of("UTC")).summarize(List.of(w),NOW-1,NOW+1);
         assertEquals(1,result.sets());
         assertEquals(300.0,result.volumeKg());
