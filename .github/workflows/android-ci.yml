@@ -22,7 +22,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Test and compile
-        run: gradle --no-daemon :core-domain:test :android-app:assembleDebug :android-app:assembleDebugAndroidTest
+        run: gradle --no-daemon :core-domain:test :android-app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -30,6 +30,8 @@ jobs:
           path: android-app/build/outputs/apk/debug/android-app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Compile instrumentation tests
+        run: gradle --no-daemon :android-app:assembleDebugAndroidTest
       - name: Upload Room schema and tests
         if: always()
         uses: actions/upload-artifact@v4
