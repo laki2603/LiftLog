@@ -23,4 +23,22 @@ class RoomRepositoryTest {
             repo.delete(w.id());assertTrue(repo.list().isEmpty())
         }finally{db.close()}
     }
+    @Test fun fullBackupMergeIsIdempotentAndRespectsTombstones(){
+        val db=Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext,LiftLogDb::class.java).allowMainThreadQueries().build()
+        try{
+            val repo=RoomWorkoutRepository(db)
+            val ed=WorkoutEditor {1700000000000L}
+            val w=ed.start("Chest")
+            val data=BackupData(listOf(w),listOf(ReportRow("r","Offline",1700000000000L,"Report")),
+                listOf(MeasurementRow("m",1700000000000L,67.0,null,"")),
+                listOf(TemplateRow("t","Chest",WorkoutJson.encode(w).toString())),
+                listOf(CustomExerciseRow("c","Chest","Press")),null)
+            assertEquals(5,repo.mergeBackup(data).total)
+            assertEquals(0,repo.mergeBackup(data).total)
+            assertEquals(1,repo.reports().size)
+            repo.delete(w.id())
+            assertEquals(0,repo.mergeBackup(data).workouts)
+            assertTrue(repo.list().isEmpty())
+        }finally{db.close()}
+    }
 }

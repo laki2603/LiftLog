@@ -1,43 +1,75 @@
 name: Signed personal release
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Check signing setup
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.LIFTLOG_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.LIFTLOG_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LIFTLOG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.LIFTLOG_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.LIFTLOG_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" && -n "$CERT_SHA256" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || -n "$KEYSTORE_B64" || -n "$KEYSTORE_PASSWORD" || -n "$KEY_ALIAS" || -n "$KEY_PASSWORD" || -n "$CERT_SHA256" ]]; then
+            echo "::error::Complete all five signing secrets before building a personal release."
+            exit 1
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Personal release signing is not configured. See docs/INSTALL.md; debug APK is not an update-safe personal release."
+          fi
       - uses: actions/checkout@v4
+        if: steps.signing.outputs.ready == 'true'
       - uses: actions/setup-java@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK packages
+        if: steps.signing.outputs.ready == 'true'
         run: |
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           gradle-version: '8.11.1'
-      - name: Build signed APK
+      - name: Build and verify signed APK
+        if: steps.signing.outputs.ready == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.LIFTLOG_KEYSTORE_B64 }}
           LIFTLOG_KEYSTORE_PASSWORD: ${{ secrets.LIFTLOG_KEYSTORE_PASSWORD }}
           LIFTLOG_KEY_ALIAS: ${{ secrets.LIFTLOG_KEY_ALIAS }}
           LIFTLOG_KEY_PASSWORD: ${{ secrets.LIFTLOG_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.LIFTLOG_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_B64"
-          test -n "$LIFTLOG_KEYSTORE_PASSWORD"
-          test -n "$LIFTLOG_KEY_ALIAS"
-          test -n "$LIFTLOG_KEY_PASSWORD"
+          umask 077
           export LIFTLOG_KEYSTORE_PATH="$RUNNER_TEMP/liftlog-private.jks"
           trap 'rm -f "$LIFTLOG_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$LIFTLOG_KEYSTORE_PATH"
-          gradle --no-daemon :core-domain:test :android-app:assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android-app/build/outputs/apk/release/android-app-release.apk
-      - name: Name signed APK
-        run: cp android-app/build/outputs/apk/release/android-app-release.apk LiftLog.apk
+          unset KEYSTORE_B64
+          gradle --no-daemon :core-domain:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleRelease
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          apk=android-app/build/outputs/apk/release/android-app-release.apk
+          "$signer" verify --verbose "$apk"
+          actual=$("$signer" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2}' | tr '[:upper:]' '[:lower:]')
+          expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]] || { echo "::error::Signing certificate mismatch. Refusing to distribute an incompatible APK."; exit 1; }
+          cp "$apk" LiftLog.apk
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: LiftLog-signed-personal-APK
           path: LiftLog.apk
           if-no-files-found: error
+          retention-days: 30

@@ -11,8 +11,8 @@ android {
         applicationId = "io.liftlog.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.1"
+        versionCode = 4
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val releaseKeystore = System.getenv("LIFTLOG_KEYSTORE_PATH")
@@ -52,6 +52,7 @@ dependencies {
     // Maintained JOSE implementation; used for cryptographic ID-token verification.
     implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

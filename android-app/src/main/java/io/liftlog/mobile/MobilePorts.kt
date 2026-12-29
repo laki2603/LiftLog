@@ -3,7 +3,7 @@ import android.content.Context
 import io.liftlog.core.Workout
 import io.liftlog.core.WorkoutRepository
 
-interface MobileStore:WorkoutRepository {
+interface MobileStore:WorkoutRepository,BackupRepository {
     fun importNew(workouts:List<Workout>):Int
     fun reports():List<ReportRow>
     fun saveReport(report:ReportRow)
@@ -23,11 +23,11 @@ interface SyncLocalStore{
     fun acknowledge(id:String,version:Long,updatedAt:Long)
     fun acceptRemote(workout:Workout,version:Long,deleted:Boolean):Boolean
 }
-data class MobileDependencies(val store:MobileStore,val syncStore:SyncLocalStore,val timerAlert:TimerAlert,val plan:PlanConnection){
+data class MobileDependencies(val store:MobileStore,val syncStore:SyncLocalStore,val timerAlert:TimerAlert,val plan:PlanConnection,val backupFiles:BackupFileStore){
     companion object {
         fun create(context:Context):MobileDependencies{
             val repository=RoomWorkoutRepository(LiftLogDb.get(context))
-            return MobileDependencies(repository,repository,AndroidTimerAlert(context),ChatGptPlan(context.applicationContext))
+            return MobileDependencies(repository,repository,AndroidTimerAlert(context),ChatGptPlan(context.applicationContext),AndroidBackupFileStore(context.applicationContext))
         }
     }
 }

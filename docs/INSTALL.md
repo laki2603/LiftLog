@@ -22,7 +22,7 @@ cd LiftLog
 
 ## Use a stable signed APK for daily use
 
-Debug signing keys in fresh hosted runners are not stable. A new debug APK might not update an old one. For personal long-term use, generate and keep a private release key before logging meaningful data.
+Debug signing keys in fresh hosted runners are not stable. A new debug APK might not update an old one. Do not uninstall the old app before verifying a backup. For personal long-term use, generate and keep a private release key before logging meaningful data.
 
 On a machine with Java keytool:
 
@@ -30,16 +30,25 @@ On a machine with Java keytool:
 keytool -genkeypair -v -keystore liftlog-private.jks -alias liftlog -keyalg RSA -keysize 3072 -validity 10000
 ```
 
-Choose a strong password and back up the keystore and passwords offline. Do not commit the keystore. Add these **GitHub repository Actions secrets**:
+Choose a strong password and back up the keystore and passwords offline. Do not commit the keystore. Add these **GitHub repository Actions secrets** at https://github.com/laki2603/LiftLog/settings/secrets/actions (never paste any secret into a chat, issue or commit):
 
 - LIFTLOG_KEYSTORE_B64 — base64 of the complete keystore bytes (Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "liftlog-private.jks")))`).
 - LIFTLOG_KEYSTORE_PASSWORD
 - LIFTLOG_KEY_ALIAS — liftlog
 - LIFTLOG_KEY_PASSWORD — key password (could be the store password depending on keystore type)
+- LIFTLOG_CERT_SHA256 — certificate SHA-256 fingerprint from `keytool -list -v -keystore liftlog-private.jks -alias liftlog` (colon-separated or plain hex accepted). Keep this fingerprint fixed.
 
-Run **Actions → Signed personal release → Run workflow**. The workflow signs and verifies `LiftLog.apk` and returns the artifact **LiftLog-signed-personal-APK**. It is manual-only, not invoked automatically on every push. Inspect your workflow before putting signing credentials in GitHub secrets; keep workflow write permissions restricted. Alternatively sign the APK locally in Android Studio and keep keys off GitHub completely.
+Run **Actions → Signed personal release → Run workflow**. The workflow signs and verifies `LiftLog.apk` and returns the artifact **LiftLog-signed-personal-APK**. It will also run on pushes to main after all five secrets are configured. It rejects a certificate mismatch and never uploads a debug APK as a signed release. Without signing secrets the push-triggered release job skips signing. Inspect your workflow before putting signing credentials in GitHub secrets; keep workflow write permissions restricted. Alternatively sign the APK locally in Android Studio and keep keys off GitHub completely.
 
-If a debug-signed APK is already installed, export workout JSON and any reports before uninstalling it, then install the personal signed APK and import your workout JSON. Future signed builds must retain the same application ID, same signing key, and increment versionCode. Update Room migrations when schemas change. No app store is required for personal installation; device verification/install restrictions may vary by location, OS and device management.
+If a debug-signed APK is already installed, export and verify a backup before uninstalling. Older APKs export workouts only; save reports as PDFs and separately preserve measurements/routines if needed. Install the permanently signed APK, then restore in onboarding or Settings. Version 2.1+ exports a full backup. The prior temporary debug key cannot be recovered from the APK itself. Future signed builds must retain the same application ID, same signing key, and increment versionCode. Update Room migrations when schemas change. No app store is required for personal installation; device verification/install restrictions may vary by location, OS and device management.
+
+## Backup and recovery
+
+1. In 2.1+, first launch checks for an accessible valid backup only if the database is empty. Existing Room data survives normal same-certificate updates; no restore is required.
+2. If a valid file is detected, the empty installation restores it and reports counts. If not, choose Browse for backup file or Find backup in folder in the first-open prompt. Choose Continue & enable backup or Continue without backup. Android 10+ default is Internal storage / Download / LiftLog; Android 8–9 choose a folder.
+3. Settings → Backup & restore provides a toggle, Back up now, Save backup as, Choose backup folder, Find existing backups, Browse backup folder, and Browse & restore backup file. The last verified filename/location and date are shown.
+4. Files created in shared storage remain after uninstall, but access permission may not; browse the old file using Android Files. Full JSON includes workouts, sets, reports, measurements, routines, custom exercises and safe workout preferences. Credentials, tokens, sync metadata, signing keys and active timer state are excluded. Store readable JSON privately. Automatic copies are verified and the latest three automatic files made by this installation are retained, without deleting manual backup files.
+5. For a new phone, copy the backup to a trusted location first. Manual imports merge new IDs and leave existing records/tombstones intact; settings are restored only into an empty installation. Check counts before deleting the old copy.
 
 ## Local build instead
 
@@ -58,7 +67,7 @@ For release signing in Android Studio, choose **Build → Generate Signed Bundle
 
 - Locally compiled and ran 71 Java domain checks (including voice example, individual sets, analytics, timer and validation).
 - Config XML/YAML parsed, and Java source syntax checked.
-- The previous release passed Android and backend CI. Check the latest Android and backend build for 2.0.1; live plan authentication and inference are not yet verified.
+- The previous release passed Android and backend CI. Check the latest Android and backend build for 2.1.0; live plan authentication and inference are not yet verified.
 - Android lint flagged an API-27 theme attribute in the first successful APK build; this attribute was removed from the base theme in the next revision. Check the latest workflow status.
 - Emulator and handset acceptance have not been run; use the device acceptance checklist before daily use.
 

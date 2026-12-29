@@ -34,6 +34,10 @@ interface WorkoutDao {
     @Query("DELETE FROM exercises WHERE workoutId=:id") fun clearExercises(id:String)
     @Query("UPDATE workouts SET deleted=1,dirty=1,updatedAt=:now WHERE id=:id") fun tombstone(id:String,now:Long)
     @Query("UPDATE workouts SET serverVersion=:version,dirty=0 WHERE id=:id AND updatedAt=:expectedUpdatedAt") fun markSynced(id:String,version:Long,expectedUpdatedAt:Long):Int
+    @Insert(onConflict=OnConflictStrategy.IGNORE) fun importReport(row:ReportRow):Long
+    @Insert(onConflict=OnConflictStrategy.IGNORE) fun importMeasurement(row:MeasurementRow):Long
+    @Insert(onConflict=OnConflictStrategy.IGNORE) fun importTemplate(row:TemplateRow):Long
+    @Insert(onConflict=OnConflictStrategy.IGNORE) fun importCustom(row:CustomExerciseRow):Long
     @Query("SELECT * FROM reports ORDER BY createdAt DESC") fun reports():List<ReportRow>
     @Insert(onConflict=OnConflictStrategy.ABORT) fun report(r:ReportRow)
     @Query("DELETE FROM reports WHERE id=:id") fun deleteReport(id:String)
@@ -79,6 +83,18 @@ class RoomWorkoutRepository(private val db:LiftLogDb):MobileStore,SyncLocalStore
         var count=0
         db.runInTransaction {workouts.forEach{if(dao.row(it.id())==null){putGraph(it,0,true,false);count++}}}
         return count
+    }
+    /** All sections commit or roll back together. Existing IDs and tombstones win. */
+    override fun mergeBackup(data:BackupData):RestoreCounts{
+        var counts=RestoreCounts(0,0,0,0,0)
+        db.runInTransaction {
+            var workouts=0
+            data.workouts.forEach{if(dao.row(it.id())==null){putGraph(it,0,true,false);workouts++}}
+            counts=RestoreCounts(workouts,data.reports.count{dao.importReport(it)!=-1L},
+                data.measurements.count{dao.importMeasurement(it)!=-1L},data.templates.count{dao.importTemplate(it)!=-1L},
+                data.custom.count{dao.importCustom(it)!=-1L})
+        }
+        return counts
     }
     override fun pendingSnapshots():List<PendingSnapshot> = dao.rows().filter{it.dirty}.mapNotNull{r->dao.graph(r.id)?.let{PendingSnapshot(it.domain(),r.serverVersion,r.deleted,r.updatedAt)}}
     override fun acknowledge(id:String,version:Long,updatedAt:Long){dao.markSynced(id,version,updatedAt)}

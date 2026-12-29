@@ -44,3 +44,8 @@ Backend Java 25, core Java 17 target (Android compatibility), Kotlin UI. Version
 `PlanConnection` is an Android-side port. `ChatGptPlan` encapsulates official browser OAuth/PKCE, signed ID-token checks, encrypted profile storage, refresh/revocation, eligible model discovery and streaming responses. It returns an `AiProvider` for the selected model; the Java `ReportService` and `AnalyticsEngine` are unchanged by provider selection. No model identifiers are hard-coded; use the eligible catalog. Gemini browser handoff and configured server adapters are separate strategies. A future provider implements `AiProvider` (plus its own supported account connection if required), is composed at the application boundary and is tested with an injected fake; the workout domain never sees tokens or HTTP. No inference is triggered automatically or silently falls back to a paid API.
 
 A future commercial tier requires a separate entitlement policy, provider approval where applicable, secure server-side metering and billing; it must not reuse a personal ChatGPT plan connection as a commercial API.
+
+
+## Backup (2.1)
+
+BackupFileStore is a storage port (Android MediaStore / SAF implementation); BackupRepository merges a validated BackupData snapshot atomically. BackupCodec is the versioned serialization/integrity adapter. Add future fields using a new compatible format version, with explicit migrations and tests; never export credential stores. Startup recovery is guarded by an empty local database, manual recovery merges rather than replaces, and automatic snapshots are deduplicated by payload fingerprint. Remote backup may be implemented as a separate opt-in storage adapter without changing the domain.

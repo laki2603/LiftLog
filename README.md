@@ -1,6 +1,6 @@
 # LiftLog — offline-first workout tracker
 
-LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.0.1 is a personal test release; real-phone acceptance and stable personal release signing remain to be completed.
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.1.0 adds portable backups and automatic personal release signing after one-time key setup. Real-phone restore acceptance and signing setup remain to be completed.
 
 ## Quick start
 
@@ -8,9 +8,9 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 2. Run **Actions → Android APK**. The workflow installs the SDK and Gradle, runs Java tests, compiles and uploads the debug APK, compiles the instrumentation-test APK, then runs lint.
 3. Download **LiftLog-debug-APK** from the successful build's Artifacts. Extract its ZIP, transfer `LiftLog.apk` to an Android 8+ phone, and install from Files. Android may request permission for that specific installation source.
 4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
-5. Use a stable personal signing key for long-term updates. See [installation and release guide](docs/INSTALL.md).
+5. For daily use, configure the permanent personal signing key once and download only the **LiftLog-signed-personal-APK** artifact (contains LiftLog.apk). Debug builds are for testing, not seamless updates. See [installation and release guide](docs/INSTALL.md).
 
-**Build status:** 71 local Java domain assertions passed for 2.0.1. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
+**Build status:** 71 local Java domain assertions passed for 2.1.0. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
 
 ## Features in the source
 
@@ -23,7 +23,7 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 | History | Search sessions by workout or exercise, edit, repeat, delete |
 | Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, equal-length period comparisons, calendar-week volume, non-warm-up muscle distribution, recorded RIR, matched-rep trends and cautious flat-load observations, body weight/waist |
 | AI | Local Java reports, opt-in ChatGPT plan account connection, summary prompt export to ChatGPT/Gemini, paste/save external response, optional Spring AI Gemini adapter |
-| Exports | Completed/planned workout JSON backup and restore, CSV, report PDF, volume graph PNG |
+| Exports | Full versioned JSON backup/restore, auto backups and first-open detection, manual file/folder browsing, CSV, report PDF, volume graph PNG |
 | Optional backend | Authenticated personal sync over HTTPS, optimistic aggregate version, retry operation IDs, conflict protects local records, Spring Security JWT, Flyway/PostgreSQL, configurable report provider |
 | Quality setup | Java smoke checks and JUnit, Room instrumentation test, backend PostgreSQL test, CI APK/server workflows, stable signing workflow |
 
@@ -138,9 +138,18 @@ LIFTLOG_AI_DAILY_LIMIT=5
 
 Check provider eligibility, pricing and quota yourself. The request counter reserves a slot before inference and counts failures. No automatic paid fallback. Disconnect from the backend or return to offline mode anytime.
 
+## Backup & restore (2.1.0)
+
+- Normal same-certificate upgrades preserve the Room database and settings; no backup restore is necessary. Keep the same app ID and use increasingly numbered permanently signed APKs. The personal release workflow runs on main pushes after one-time setup of the five signing secrets, verifies the pinned signing certificate and refuses mismatches. Debug artifacts are not update-safe.
+- On first open, existing local data is retained. On an empty installation, scan the latest accessible valid backup from Downloads/LiftLog or a user-selected folder; if found, restore automatically and report counts. If none can be accessed, offer Browse for backup file, Find backup in folder, or Continue. Manual restore previews the backup and merges only new IDs.
+- Enable automatic backup at onboarding or in Settings. After successful changes, the app saves verified JSON outside app-private storage. The default on Android 10+ is Internal storage / Download / LiftLog; Android 8–9 requires selecting a folder. Latest three automatic copies made by this installation are retained; manually saved copies are not rotated. Settings shows location, timestamp, and errors. Back up now and Save backup as are available.
+- Full backups contain workouts/sets, reports, measurements, routines, custom exercises and safe workout preferences. They omit credentials, AI tokens, signing keys, sync metadata and active timer state. They are readable local JSON, not encrypted backup archives, so store them in a private location. SHA-256 detects accidental corruption; Room import is transactional and matching IDs/tombstones are preserved. V1 workout-only JSON is compatible.
+- After uninstall, Android may revoke permission/ownership of shared files even though files remain. No unrestricted filesystem scan is used. Select the old file or grant its folder once using Android Files if automatic discovery fails. Cloud-based Android system backup is not enabled. No guarantee of recovery after hardware loss unless you separately copy the backup to a trusted location.
+
 ## Changes in v2
 
 - 2.0.0: advanced analytics and optional ChatGPT plan account connection, provider selection, named `LiftLog.apk`.
+- 2.1.0: full portable backups, local automatic generations, first-launch detection and restore, explicit file and folder browsing, permanent release signing gate. No database schema change.
 - 2.0.1: Back / Leave session with safe discard for empty drafts and resume without data loss; recognizer lifecycle correction and system voice fallback for busy errors. No database migration needed.
 
 ## Current limitations and next milestones
@@ -148,7 +157,7 @@ Check provider eligibility, pricing and quota yourself. The request counter rese
 - The debug APK and server JAR have been built in CI; real-device acceptance, signed-update checks and external AI inference remain unverified.
 - Voice is a conservative, English-first grammar: unknown instructions require typed/manual input. No always-listening wake word, sensor-based rep counting, or smartwatch integration.
 - Timer state restores on reopen; notifications need permission and Android may delay approximate alarms in Doze. Force-stop or reboot can prevent an alert until the app is reopened; no background exact-alarm guarantee.
-- Workout JSON backup covers workout sessions/sets only, not reports, templates, body measurements, photos or signing secrets. Import merges new IDs and skips existing IDs. Export reports independently as PDF.
+- Backups from releases before 2.1 are workout-only. Full 2.1 backups include other saved data, but omit credentials, tokens, signing secrets and active timer state. Current device/workflow tests do not verify uninstall/reinstall permission restoration or actual storage providers.
 - Cloud sync is explicit, single-owner, snapshot-based; conflicts preserve local edits and report a count, but no automatic conflict resolution UI, incremental paging or multi-account migration yet. Use one backend/account for a database; backup before changing it.
 - Exercise library is a curated list with custom entries; no videos, progress photos, exercise instructions, wearable integration, push reminders or automatic payment processing.
 - Subscription policy and provider ports are planned extension points; no billing or purchase API. No guaranteed commercial hosting or inference at zero cost.

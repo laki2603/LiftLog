@@ -40,3 +40,12 @@ On an Android device, record two workouts with comparable repetitions and inspec
 - Start a preset, tap the in-app back arrow and device Back; verify Continue, Keep draft and Discard choices. Discard the empty draft and confirm it no longer appears in History. Start another session.
 - Complete one set, leave and keep the draft, resume from the Workout home or History, and confirm the set and weight are unchanged. Discard must be unavailable from Back for a completed set. No duplicate unfinished session.
 - Tap microphone repeatedly, cancel and immediately restart; no stale preview or overlapping listener. If busy, the recognizer is released and retried once after a delay. If it still fails, use the system speech activity or typed command. Verify speech preview before saving, permission denial, cancellation, and leaving the app while listening. Test with the actual phone's installed speech service; unavailable or incompatible system recognizers may still fail.
+
+
+### Version 2.1 backup/update acceptance
+
+- First launch with existing Room data: no import, existing data preserved. Fresh empty launch without accessible files: no-backup prompt, browse file/folder, continue or enable auto backup.
+- Export full backup after creating workouts, completed sets, reports, measurements, templates, custom exercises and preferences. Confirm displayed name, location, and date in Settings. Inspect JSON for absence of credentials, tokens, signing keys, and sync metadata.
+- Change a workout; verify auto backup writes a new version and keeps only the three most recent auto copies produced by this installation. Manual copies remain. Revoke folder access and verify failure is visible while last good backup remains.
+- On a disposable test installation, uninstall and reinstall; if backup is accessible it should restore automatically into empty database, otherwise browse manually using Android Files. Verify counts and safe preferences. Restore legacy V1 JSON, duplicate import, corrupted checksum, invalid records and a failed transaction without partial data loss.
+- For stable update testing generate a private test signing key, install an older signed build, add data, build again with higher versionCode and the identical certificate, and update without uninstalling. Verify Room data and preferences. Test wrong certificate fails signing gate. Real handset/storage provider tests and actual permanent-key setup are not performed by usual CI.

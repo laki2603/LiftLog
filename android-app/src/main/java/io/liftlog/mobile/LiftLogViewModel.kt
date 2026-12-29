@@ -27,6 +27,88 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     private val cloudSettings=CloudSettings(app)
     private val queue=Mutex()
     private val plan=dependencies.plan
+    private val backupFiles=dependencies.backupFiles
+    val defaultBackupSupported get()=backupFiles.supportsDefault
+    var backupStatus by mutableStateOf(backupFiles.status());private set
+    var backupIntro by mutableStateOf(if(prefs.getBoolean("backup_intro_done",false))"done" else "checking");private set
+    var backupNotice by mutableStateOf("");private set
+    var backupCandidate by mutableStateOf<BackupCandidate?>(null);private set
+    var backupSaved by mutableStateOf<BackupFile?>(null);private set
+    private fun backupData()=BackupData(workouts,reports,measurements,templates,custom,BackupPreferences(dark,pounds,autoRest,defaultRest))
+    private suspend fun autoBackup(){
+        if(backupIntro!="done"||!backupStatus.enabled)return
+        try{val data=backupData();withContext(Dispatchers.IO){backupFiles.write(data,true)}}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){/* Settings retains the last good backup and displays an error. */}
+        finally{backupStatus=backupFiles.status()}
+    }
+    fun completeBackupIntro(enable:Boolean)=job{
+        withContext(Dispatchers.IO){backupFiles.enable(enable)}
+        backupStatus=backupFiles.status()
+        prefs.edit().putBoolean("backup_intro_done",true).apply()
+        backupIntro="done"
+    }
+    fun setAutoBackup(enable:Boolean)=job{
+        withContext(Dispatchers.IO){backupFiles.enable(enable)};backupStatus=backupFiles.status()
+    }
+    fun useDefaultBackupFolder()=job{withContext(Dispatchers.IO){backupFiles.chooseDefault()};backupStatus=backupFiles.status()}
+    fun chooseBackupFolder(uri:String,scan:Boolean)=job{
+        withContext(Dispatchers.IO){backupFiles.chooseFolder(uri)};backupStatus=backupFiles.status()
+        if(scan)scanBackupInternal(backupIntro!="done")
+    }
+    fun scanBackup()=job{scanBackupInternal(backupIntro!="done")}
+    private suspend fun scanBackupInternal(startup:Boolean){
+        if(startup)backupIntro="checking"
+        val candidate=withContext(Dispatchers.IO){runCatching{backupFiles.detect()}.getOrNull()}
+        if(candidate==null){
+            if(startup){
+                backupIntro=if(backupData().count>0)"existing" else "empty"
+                backupNotice=if(backupData().count>0)"Your local data is retained. No other accessible backup was found." else "No accessible LiftLog backup detected. A backup from a previous installation may need to be selected in Files."
+            }
+            else message="No accessible valid backup found. Browse for a file or choose a backup folder."
+        }else if(startup&&backupData().count==0){
+            // Only restore automatically into a completely empty local database on first launch.
+            backupIntro="restoring";backupNotice="Found "+candidate.file.name+". Restoring workout history and other saved data…"
+            try{applyBackup(candidate,true)}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){backupIntro="empty";backupNotice="A backup was found but could not be restored. Check your history or browse for another copy."}
+        }else {
+            if(startup)backupIntro="existing"
+            backupCandidate=candidate
+        }
+    }
+    fun browseBackup(uri:String)=job{
+        try{backupCandidate=withContext(Dispatchers.IO){backupFiles.inspect(uri)}}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){message="This file is not a valid LiftLog backup or could not be opened. Choose another file."}
+    }
+    fun dismissBackupCandidate(){backupCandidate=null}
+    fun restoreBackup(candidate:BackupCandidate)=job{
+        try{applyBackup(candidate,backupIntro!="done");backupCandidate=null}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){message="Restore could not be completed. Existing records are protected; check History or try another backup."}
+    }
+    private suspend fun applyBackup(candidate:BackupCandidate,startup:Boolean){
+        val wasEmpty=backupData().count==0
+        val b=candidate.document.data
+        val result=withContext(Dispatchers.IO){repo.mergeBackup(b)}
+        if(wasEmpty)b.preferences?.let{
+            dark=it.dark;pounds=it.pounds;autoRest=it.autoRest;defaultRest=it.rest
+            prefs.edit().putBoolean("dark",dark).putBoolean("pounds",pounds).putBoolean("autoRest",autoRest).putInt("rest",defaultRest).apply()
+        }
+        reload()
+        if(activeId==null)returnToDraft()
+        val summary="Restored ${result.workouts} workouts, ${result.reports} reports, ${result.measurements} measurements, ${result.templates} routines and ${result.custom} custom exercises. Existing IDs were kept."
+        if(startup){backupNotice=summary;backupIntro="restored"}else message=summary
+    }
+    fun saveBackup(uri:String?=null)=job{
+        val data=backupData()
+        try{backupSaved=withContext(Dispatchers.IO){backupFiles.write(data,false,uri)};message="Backup saved and verified"}
+        finally{backupStatus=backupFiles.status()}
+    }
+    fun dismissBackupSaved(){backupSaved=null}
+    private fun preferencesChanged(){if(backupStatus.enabled)job{}}
+
     var workouts by mutableStateOf<List<Workout>>(emptyList());private set
     var reports by mutableStateOf<List<ReportRow>>(emptyList());private set
     var measurements by mutableStateOf<List<MeasurementRow>>(emptyList());private set
@@ -100,7 +182,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         val model=planModel?:error("Load and select a ChatGPT model first")
         val result=withContext(Dispatchers.IO){ReportService(plan.reportProvider(model)).analyze(input)}
         // Serialize report persistence with other local database work.
-        queue.withLock{storeReport(result)}
+        queue.withLock{storeReport(result);autoBackup()}
         message="ChatGPT report saved"
     }
     val active:Workout? get()=workouts.firstOrNull{it.id()==activeId}
@@ -122,6 +204,10 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         activeId=workouts.firstOrNull{!it.finished()}?.id()
         selectedExerciseId=active?.exercises()?.lastOrNull()?.id()
         try{reloadPlan()}catch(_:Exception){message="ChatGPT connection storage unavailable; offline logging is unaffected."}
+        if(backupIntro!="done"){
+            if(backupData().count>0){backupIntro="existing";backupNotice="Your existing workout data is already on this phone. No restore is needed."}
+            else scanBackupInternal(true)
+        }
     }}
     private suspend fun reload(){
         val data=withContext(Dispatchers.IO){repo.list()}
@@ -135,7 +221,7 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         viewModelScope.launch {
             queue.withLock {
                 busy=true
-                try{block()}catch(e:Exception){message=e.message?:"Something went wrong"}finally{busy=false}
+                try{block();autoBackup()}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=e.message?:"Something went wrong"}finally{busy=false}
             }
         }
     }
@@ -199,10 +285,10 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         persist(w);selectedExerciseId=w.exercises().first().id();tab="Workout"
     }
     fun updateTimer(t:RestTimer){timer=t;timerStore.save(t);val end=t.deadlineMs();if(end!=null&&t.running(System.currentTimeMillis()))alarm.schedule(end) else alarm.cancel()}
-    fun configureRest(seconds:Int){require(seconds in 15..3600);defaultRest=seconds;prefs.edit().putInt("rest",seconds).apply()}
-    fun updateAutoRest(value:Boolean){autoRest=value;prefs.edit().putBoolean("autoRest",value).apply()}
-    fun updateDark(value:Boolean){dark=value;prefs.edit().putBoolean("dark",value).apply()}
-    fun updatePounds(value:Boolean){pounds=value;prefs.edit().putBoolean("pounds",value).apply()}
+    fun configureRest(seconds:Int){require(seconds in 15..3600);defaultRest=seconds;prefs.edit().putInt("rest",seconds).apply();preferencesChanged()}
+    fun updateAutoRest(value:Boolean){autoRest=value;prefs.edit().putBoolean("autoRest",value).apply();preferencesChanged()}
+    fun updateDark(value:Boolean){dark=value;prefs.edit().putBoolean("dark",value).apply();preferencesChanged()}
+    fun updatePounds(value:Boolean){pounds=value;prefs.edit().putBoolean("pounds",value).apply();preferencesChanged()}
     fun parseVoice(s:String){
         listening=false
         val combined=ExerciseCatalog {catalog}
@@ -250,7 +336,6 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
         withContext(Dispatchers.IO){repo.saveMeasurement(MeasurementRow(UUID.randomUUID().toString(),System.currentTimeMillis(),weight,waist,notes))};reload()
     }
     fun deleteMeasurement(id:String)=job{withContext(Dispatchers.IO){repo.deleteMeasurement(id)};reload()}
-    fun restore(text:String)=job{val count=withContext(Dispatchers.IO){repo.importNew(WorkoutJson.restore(text))};reload();message="Imported $count new workouts; matching IDs kept unchanged"}
     fun connect(url:String,user:String,password:String)=job{
         withContext(Dispatchers.IO){val token=CloudHttp(url,null).login(user,password);cloudSettings.save(url,token)}
         cloudUrl=url;connected=true;message="Backend connected"

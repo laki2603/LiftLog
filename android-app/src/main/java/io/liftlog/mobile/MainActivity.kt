@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -105,9 +106,14 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)listen() else vm.message="Microphone permission denied. You can type commands."}
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){vm.message=if(it)"Timer alerts enabled" else "Timer works in the app without notifications"}
     var savePayload by remember{mutableStateOf("")}
-    val backup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->o.write(savePayload.toByteArray())}?:error("Could not open destination")};vm.message="Workout backup exported"}catch(e:Exception){vm.message=e.message}}}}
+    val backup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let{vm.saveBackup(it.toString())}}
     val csv=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->o.write(savePayload.toByteArray())}?:error("Could not open destination")};vm.message="CSV exported"}catch(e:Exception){vm.message=e.message}}}}
-    val restore=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let{scope.launch{try{val txt=withContext(Dispatchers.IO){context.contentResolver.openInputStream(it)?.bufferedReader()?.use{r->val out=StringBuilder();val buf=CharArray(8192);while(true){val n=r.read(buf);if(n<0)break;out.append(buf,0,n);require(out.length<=20_000_000){"Backup too large"}};out.toString()}?:error("Could not read backup")};vm.restore(txt)}catch(e:Exception){vm.message=e.message}}}}
+    val restore=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let{vm.browseBackup(it.toString())}}
+    var scanFolder by remember{mutableStateOf(false)}
+    val backupFolder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->uri?.let{vm.chooseBackupFolder(it.toString(),scanFolder)}}
+    fun browseBackup(){restore.launch(arrayOf("application/json","text/plain","application/octet-stream","*/*"))}
+    fun chooseFolder(scan:Boolean){scanFolder=scan;backupFolder.launch(null)}
+    fun saveCopy(){backup.launch("LiftLog-backup-"+LocalDate.now()+".json")}
     var pdfText by remember{mutableStateOf("")}
     val pdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->uri?.let{scope.launch{try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->ReportExport.pdf(pdfText,o)}?:error("Could not open destination")};vm.message="Report PDF exported"}catch(e:Exception){vm.message=e.message}}}}
     val png=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri->uri?.let{scope.launch{try{val summary=vm.summary();withContext(Dispatchers.IO){context.contentResolver.openOutputStream(it)?.use{o->ReportExport.graph(summary,o)}?:error("Could not open destination")};vm.message="Chart PNG exported"}catch(e:Exception){vm.message=e.message}}}}
@@ -134,10 +140,11 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                 "Workout"->WorkoutScreen(vm,now)
                 "History"->HistoryScreen(vm)
                 "Progress"->ProgressScreen(vm,onPdf={pdfText=it;pdf.launch("LiftLog-report.pdf")},onPng={png.launch("LiftLog-volume.png")})
-                else->SettingsScreen(vm,notification={if(Build.VERSION.SDK_INT>=33)notifications.launch(Manifest.permission.POST_NOTIFICATIONS)else vm.message="Timer alerts use the system notification channel"},exportBackup={savePayload=WorkoutJson.backup(vm.workouts);backup.launch("LiftLog-workouts.json")},exportCsv={savePayload=WorkoutJson.csv(vm.workouts);csv.launch("LiftLog-workouts.csv")},importBackup={restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))})
+                else->SettingsScreen(vm,notification={if(Build.VERSION.SDK_INT>=33)notifications.launch(Manifest.permission.POST_NOTIFICATIONS)else vm.message="Timer alerts use the system notification channel"},exportBackup={vm.saveBackup()},saveCopy={saveCopy()},exportCsv={savePayload=WorkoutJson.csv(vm.workouts);csv.launch("LiftLog-workouts.csv")},importBackup={browseBackup()},chooseFolder={chooseFolder(false)},findFolder={chooseFolder(true)})
             }
         }
     }
+    BackupRecoveryDialogs(vm,onBrowse={browseBackup()},onFindFolder={chooseFolder(true)},onSetupFolder={chooseFolder(false)})
     voiceFailure?.let{error->AlertDialog(onDismissRequest={voiceFailure=null},title={Text("Voice input")},text={Text(error+" System voice uses your device speech service and may send audio over the internet.")},confirmButton={Button({launchSystemVoice()}){Text("Try system voice")}},dismissButton={TextButton({voiceFailure=null;typed=true}){Text("Type instead")}})}
     if(typed)AlertDialog(onDismissRequest={typed=false},title={Text("Workout command")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Say or type: chest day, bench press, 15 reps, 3 sets, first set 20 kg.")
@@ -597,8 +604,9 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
         points.forEach{drawCircle(c.primary,4.dp.toPx(),it)}
     }
 }
-@Composable private fun SettingsScreen(vm:LiftLogViewModel,notification:()->Unit,exportBackup:()->Unit,exportCsv:()->Unit,importBackup:()->Unit){
+@Composable private fun SettingsScreen(vm:LiftLogViewModel,notification:()->Unit,exportBackup:()->Unit,saveCopy:()->Unit,exportCsv:()->Unit,importBackup:()->Unit,chooseFolder:()->Unit,findFolder:()->Unit){
     var url by remember(vm.cloudUrl){mutableStateOf(vm.cloudUrl)};var user by remember{mutableStateOf("owner")};var pass by remember{mutableStateOf("")};var rest by remember(vm.defaultRest){mutableStateOf(vm.defaultRest.toString())}
+    var confirmAutoBackup by remember{mutableStateOf(false)}
     var custom by remember{mutableStateOf(false)};var group by remember{mutableStateOf("Chest")};var name by remember{mutableStateOf("")};var confirmSync by remember{mutableStateOf(false)}
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{PageTitle("Settings","Make LiftLog yours.")}
@@ -610,11 +618,28 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
         }}
         item{Panel{SectionTitle("Exercise library");Text("${vm.catalog.size} exercises available");Button({custom=true},Modifier.fillMaxWidth()){Text("Create custom exercise")};vm.custom.forEach{Text("${it.name} • ${it.muscle}")}}}
         item{Panel{
-            SectionTitle("Back up your workouts")
-            Text("Backups contain workout sessions and their sets, not credentials, reports or measurements.",style=MaterialTheme.typography.bodySmall)
-            OutlinedButton(exportBackup,Modifier.fillMaxWidth()){Text("Export workout JSON")}
-            OutlinedButton(exportCsv,Modifier.fillMaxWidth()){Text("Export CSV")}
-            OutlinedButton(importBackup,Modifier.fillMaxWidth()){Text("Import workout JSON")}
+            SectionTitle("Backup & restore")
+            val status=vm.backupStatus
+            SettingToggle("Automatic local backup",status.enabled){enabled->
+                if(enabled)confirmAutoBackup=true else vm.setAutoBackup(false)
+            }
+            Text("Location",fontWeight=FontWeight.Bold)
+            Text(status.destination,style=MaterialTheme.typography.bodyMedium)
+            status.latest?.let{file->
+                Text("Last verified backup"+(status.lastTime?.let{" • "+dateTime(it)}?:""),style=MaterialTheme.typography.labelMedium)
+                Text(file.location,style=MaterialTheme.typography.bodySmall)
+            }?:Text("No backup saved by this installation yet.",style=MaterialTheme.typography.bodySmall)
+            status.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+            Button(exportBackup,Modifier.fillMaxWidth(),enabled=!vm.busy&&(vm.defaultBackupSupported||status.hasFolder)){Text("Back up now")}
+            OutlinedButton(saveCopy,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Save backup as…")}
+            OutlinedButton(chooseFolder,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Choose backup folder")}
+            if(vm.defaultBackupSupported&&status.hasFolder)TextButton({vm.useDefaultBackupFolder()},enabled=!vm.busy){Text("Use default Downloads/LiftLog")}
+            HorizontalDivider()
+            OutlinedButton({vm.scanBackup()},Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Find existing backups")}
+            OutlinedButton(findFolder,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Browse backup folder")}
+            OutlinedButton(importBackup,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Browse & restore backup file")}
+            OutlinedButton(exportCsv,Modifier.fillMaxWidth()){Text("Export workout CSV")}
+            Text("Full JSON includes workouts, reports, routines, measurements and workout preferences. No passwords or tokens. The latest 3 automatic copies created here are retained; manual files are never rotated. Keep the shared backup folder private.",style=MaterialTheme.typography.bodySmall)
         }}
         item{Panel{
             SectionTitle("Optional cloud backend")
@@ -628,9 +653,57 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             }
         }}
         item{Panel{SectionTitle("AI account");PlanAccountControls(vm)}}
-        item{Panel{SectionTitle("About LiftLog");Text("Version 2.0 • Java domain • Offline first");Text("No mandatory subscription. AI sharing and optional server costs depend on the configured provider.",style=MaterialTheme.typography.bodySmall)}}
+        item{Panel{SectionTitle("About LiftLog");Text("Version "+BuildConfig.VERSION_NAME+" • Java domain • Offline first");Text("No mandatory subscription. AI sharing and optional server costs depend on the configured provider.",style=MaterialTheme.typography.bodySmall)}}
     }
+    if(confirmAutoBackup)AlertDialog(onDismissRequest={confirmAutoBackup=false},title={Text("Enable automatic backups?")},text={Text("LiftLog will save local JSON after data changes and keep the latest three automatic copies in "+vm.backupStatus.destination+". These files contain personal workout data in readable JSON. No cloud upload by LiftLog.")},confirmButton={Button({confirmAutoBackup=false;if(vm.defaultBackupSupported||vm.backupStatus.hasFolder)vm.setAutoBackup(true)else chooseFolder()}){Text(if(vm.defaultBackupSupported||vm.backupStatus.hasFolder)"Enable" else "Choose folder")}},dismissButton={TextButton({confirmAutoBackup=false}){Text("Cancel")}})
     if(custom)AlertDialog(onDismissRequest={custom=false},title={Text("Custom exercise")},text={Column{DropdownChoice("Muscle",group,muscles){group=it};OutlinedTextField(name,{name=it},label={Text("Exercise name")})}},confirmButton={Button({vm.addCustom(group,name);custom=false;name=""},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton({custom=false}){Text("Cancel")}})
     if(confirmSync)AlertDialog(onDismissRequest={confirmSync=false},title={Text("Sync workout history?")},text={Text("Your workout records and notes will be sent to the configured backend. Conflicting changes are kept locally and reported.")},confirmButton={Button({confirmSync=false;vm.sync()}){Text("Sync")}},dismissButton={TextButton({confirmSync=false}){Text("Cancel")}})
 }
 @Composable private fun SettingToggle(title:String,on:Boolean,change:(Boolean)->Unit){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f));Switch(on,change)}}
+
+@Composable private fun BackupRecoveryDialogs(vm:LiftLogViewModel,onBrowse:()->Unit,onFindFolder:()->Unit,onSetupFolder:()->Unit){
+    val candidate=vm.backupCandidate
+    if(candidate!=null){
+        val data=candidate.document.data
+        AlertDialog(onDismissRequest={if(!vm.busy)vm.dismissBackupCandidate()},title={Text("Restore LiftLog backup?")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text(candidate.file.name,fontWeight=FontWeight.Bold)
+                Text(candidate.file.location,style=MaterialTheme.typography.bodySmall)
+                candidate.document.createdAt?.let{Text("Created "+dateTime(it))}
+                Text("${data.workouts.size} workouts • ${data.reports.size} reports • ${data.measurements.size} measurements • ${data.templates.size} routines • ${data.custom.size} custom exercises")
+                if(candidate.document.legacy)Text("Older backup: workout history and sets only.")
+                Text("New records are added. Existing IDs are not overwritten; workout preferences are restored only on an empty installation.")
+            }},confirmButton={Button({vm.restoreBackup(candidate)},enabled=!vm.busy){Text("Restore data")}},
+            dismissButton={TextButton({vm.dismissBackupCandidate()},enabled=!vm.busy){Text("Cancel")}})
+    }else if(vm.backupIntro!="done"){
+        val mode=vm.backupIntro
+        val waiting=mode=="checking"||mode=="restoring"
+        val canEnable=vm.defaultBackupSupported||vm.backupStatus.hasFolder
+        AlertDialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false),
+            title={Text(when(mode){"checking"->"Checking for existing workout data";"restoring"->"Found existing backup";"restored"->"Your workout data is restored";"existing"->"Existing data retained";else->"No backup detected"})},
+            text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                if(waiting){LinearProgressIndicator(Modifier.fillMaxWidth());Text(if(mode=="checking")"Looking for accessible LiftLog backup files…" else vm.backupNotice)}
+                else{
+                    Text(vm.backupNotice)
+                    if(mode=="empty"){
+                        Text("If you have a backup file, manually select it. Android may require permission to access a previous installation’s backup.")
+                        OutlinedButton(onBrowse,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Browse for backup file")}
+                        OutlinedButton(onFindFolder,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Find backup in folder")}
+                    }
+                    Text("Automatic backup location: "+vm.backupStatus.destination,style=MaterialTheme.typography.bodySmall)
+                    Text("Automatic backups are readable local JSON, retained outside the app, with up to three recent automatic copies. No AI or server credentials are included.",style=MaterialTheme.typography.bodySmall)
+                    if(!canEnable)OutlinedButton(onSetupFolder,Modifier.fillMaxWidth(),enabled=!vm.busy){Text("Choose backup folder")}
+                }
+            }},confirmButton={
+                if(!waiting)Button({vm.completeBackupIntro(true)},enabled=!vm.busy&&canEnable){Text("Continue & enable backup")}
+            },dismissButton={
+                if(!waiting)TextButton({vm.completeBackupIntro(false)},enabled=!vm.busy){Text("Continue without backup")}
+            })
+    }
+    vm.backupSaved?.let{file->AlertDialog(onDismissRequest={vm.dismissBackupSaved()},title={Text("Backup saved successfully")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(file.name,fontWeight=FontWeight.Bold)
+            Text("Saved at");Text(file.location,style=MaterialTheme.typography.bodyMedium)
+            Text("Keep this file outside the app. On another installation use Settings → Browse & restore backup file.",style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={Button({vm.dismissBackupSaved()}){Text("Done")}})}
+}

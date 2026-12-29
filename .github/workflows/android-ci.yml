@@ -34,7 +34,7 @@ jobs:
           path: LiftLog.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Test Android JVM logic (identity and speech)
+      - name: Test Android JVM logic (identity, speech and backup)
         run: gradle --no-daemon :android-app:testDebugUnitTest
       - name: Compile instrumentation tests
         run: gradle --no-daemon :android-app:assembleDebugAndroidTest
