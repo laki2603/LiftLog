@@ -18,6 +18,25 @@ class DomainTest {
         assertEquals(0,w.completedSets());
         assertTrue(w.canDiscardDraft());
     }
+    @Test void namedVoiceCommandsNeverOverwriteSelectedExercise(){
+        var w=editor.addExercise(editor.start("Push day"),"Chest","Bench Press",3,10,20.0,90,"TEMPLATE");
+        var bench=w.exercises().get(0);
+        var exec=new SetCommandExecutor(editor);
+        var first=parser.parse("dumbbell press 20 kg");
+        assertEquals(VoiceCommand.Action.ADD_EXERCISE,exec.prepare(w,bench.id(),first).action());
+        var a=exec.execute(w,bench.id(),first,false);
+        var b=exec.execute(a,bench.id(),parser.parse("dumble press 25 kg"),false);
+        assertEquals(bench,b.exercises().get(0));
+        assertEquals("Dumbbell Press",b.exercises().get(1).name());
+        assertEquals(20.0,b.exercises().get(1).sets().get(0).weightKg());
+        assertEquals(25.0,b.exercises().get(1).sets().get(1).weightKg());
+        assertEquals(VoiceCommand.Action.UNKNOWN,parser.parse("unrecognized press 30 kg").action());
+        assertEquals(VoiceCommand.Action.ADD_EXERCISE,parser.parse("had a workout called dumbbell press").action());
+        assertEquals(VoiceCommand.Action.ADD_EXERCISE,parser.parse("add a workout called machine pullover").action());
+        var completed=exec.execute(b,bench.id(),parser.parse("dumbbell press first set 20 kg 10 reps complete"),true);
+        assertThrows(IllegalArgumentException.class,()->exec.execute(completed,bench.id(),parser.parse("dumbbell press first set 25 kg"),false));
+        assertThrows(IllegalArgumentException.class,()->exec.execute(w,bench.id(),parser.parse("start workout called pull day"),false));
+    }
     @Test void completedOnlyAndRepeatIsPlan(){
         var w=editor.addExercise(editor.start("Chest"),"Chest","Bench Press",3,15,20.0,90,"MANUAL");
         w=editor.updateSet(w,w.exercises().get(0).id(),1,20.0,15,true,"MANUAL","WORKING",null);

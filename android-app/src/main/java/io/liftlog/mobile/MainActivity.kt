@@ -78,6 +78,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
     var typed by remember{mutableStateOf(false)}
     var commandText by remember{mutableStateOf("")}
     var voiceFailure by remember{mutableStateOf<String?>(null)}
+    var rememberSystemVoice by remember{mutableStateOf(true)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
     LaunchedEffect(Unit){while(true){now=System.currentTimeMillis();delay(250)}}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -87,7 +88,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
         onDispose{lifecycle.removeObserver(observer);speech.close();vm.listening=false}
     }
     LaunchedEffect(vm.message){vm.message?.let{snackbar.showSnackbar(it);vm.message=null}}
-    fun listen(){if(!vm.listening){vm.listening=true;speech.listen({vm.parseVoice(it)},{vm.listening=false;voiceFailure=it})}}
+
     val systemVoice=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         vm.listening=false
         val recognized=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -103,6 +104,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             putExtra(RecognizerIntent.EXTRA_PROMPT,"Say your LiftLog command")
         })}catch(_:Exception){vm.message="System voice is unavailable. Type your command instead.";typed=true}
     }
+    fun listen(){if(!vm.listening){vm.listening=true;speech.listen({vm.parseVoice(it)},{vm.listening=false;voiceFailure=it})}}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)listen() else vm.message="Microphone permission denied. You can type commands."}
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){vm.message=if(it)"Timer alerts enabled" else "Timer works in the app without notifications"}
     var savePayload by remember{mutableStateOf("")}
@@ -124,7 +126,7 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)){Text("LIFTLOG",fontSize=20.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp);Text(clock(now)+" • OFFLINE",fontSize=10.sp,letterSpacing=.4.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)}
                 TextButton(onClick={typed=true}){Text("Command")}
-                FilledIconButton(onClick={if(vm.listening){speech.close();vm.listening=false}else if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen()else mic.launch(Manifest.permission.RECORD_AUDIO)}){Icon(if(vm.listening)Icons.Default.Close else Icons.Default.Mic,"Voice command")}
+                FilledIconButton(onClick={if(vm.listening){speech.close();vm.listening=false}else if(vm.preferSystemVoice)launchSystemVoice()else if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen()else mic.launch(Manifest.permission.RECORD_AUDIO)}){Icon(if(vm.listening)Icons.Default.Close else Icons.Default.Mic,"Voice command")}
             }
             if(vm.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             if(vm.listening)Text("Listening… tap the microphone to stop",color=MaterialTheme.colorScheme.primary,fontSize=12.sp)
@@ -145,21 +147,37 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
         }
     }
     BackupRecoveryDialogs(vm,onBrowse={browseBackup()},onFindFolder={chooseFolder(true)},onSetupFolder={chooseFolder(false)})
-    voiceFailure?.let{error->AlertDialog(onDismissRequest={voiceFailure=null},title={Text("Voice input")},text={Text(error+" System voice uses your device speech service and may send audio over the internet.")},confirmButton={Button({launchSystemVoice()}){Text("Try system voice")}},dismissButton={TextButton({voiceFailure=null;typed=true}){Text("Type instead")}})}
+    voiceFailure?.let{error->AlertDialog(onDismissRequest={voiceFailure=null},title={Text("Voice input")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(error+" System voice uses your device speech service and may send audio over the internet.")
+        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(rememberSystemVoice,{rememberSystemVoice=it});Text("Use system voice for future microphone taps")}
+    }},confirmButton={Button({vm.useSystemVoice(rememberSystemVoice);launchSystemVoice()}){Text("Try system voice")}},dismissButton={TextButton({voiceFailure=null;typed=true}){Text("Type instead")}})}
     if(typed)AlertDialog(onDismissRequest={typed=false},title={Text("Workout command")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Say or type: chest day, bench press, 15 reps, 3 sets, first set 20 kg.")
         OutlinedTextField(commandText,{commandText=it},label={Text("Command")},modifier=Modifier.fillMaxWidth())
     }},confirmButton={Button(onClick={typed=false;vm.parseVoice(commandText)},enabled=commandText.isNotBlank()){Text("Preview")}},dismissButton={TextButton(onClick={typed=false}){Text("Cancel")}})
     vm.voicePreview?.let{c->
-        val logAction=c.action() in listOf(VoiceCommand.Action.ADD_EXERCISE,VoiceCommand.Action.RECORD_SET)
+        val plan=vm.voicePlan
+        val action=plan?.action()?:c.action()
+        val logAction=action in listOf(VoiceCommand.Action.ADD_EXERCISE,VoiceCommand.Action.RECORD_SET)
         var done by remember(c){mutableStateOf(c.completion())}
-        AlertDialog(onDismissRequest={vm.voicePreview=null},title={Text("Review command")},text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+        val problem=vm.voiceProblem
+        AlertDialog(onDismissRequest={vm.voicePreview=null},title={Text("Review command")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text(c.transcript(),color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(c.action().name.replace('_',' '),fontWeight=FontWeight.Bold)
-            c.exercise()?.let{Text(it)}
-            c.sets()?.let{Text("Planned sets: $it")};c.setNumber()?.let{Text("Set $it")};c.reps()?.let{Text("Reps: $it")};c.weightKg()?.let{Text("Weight: ${fmt(it)} kg")};c.seconds()?.let{Text("Timer: $it seconds")}
-            if(logAction){Row(verticalAlignment=Alignment.CenterVertically){Checkbox(done,{done=it});Text("Mark this set completed")};Text("Unspecified weights remain blank. Confirm only sets you actually performed.",style=MaterialTheme.typography.bodySmall)}
-        }},confirmButton={Button(onClick={vm.executeVoice(c,done)},enabled=c.action()!=VoiceCommand.Action.UNKNOWN){Text("Apply")}},dismissButton={TextButton(onClick={vm.voicePreview=null}){Text("Cancel")}})
+            Text(if(problem==null)action.name.replace('_',' ') else "CHECK COMMAND",fontWeight=FontWeight.Bold)
+            if(problem!=null)Text(problem,color=MaterialTheme.colorScheme.error)
+            if(plan!=null){
+                Text("Workout: "+plan.workoutTitle())
+                plan.exerciseName()?.let{Text("Exercise: "+it,fontWeight=FontWeight.Bold)}
+                plan.plannedSets()?.let{Text("Planned sets: $it (new exercise)")}
+                if(logAction||action==VoiceCommand.Action.ADD_SET)plan.setNumber()?.let{Text("Set $it")}
+                plan.previousSet()?.let{old->
+                    if(old.weightKg()!=null||old.actualReps()!=null)Text("Existing draft: "+(old.weightKg()?.let{fmt(it)+" kg"}?:"no weight")+" · "+(old.actualReps()?.toString()?:"no")+" recorded reps. Apply will update this numbered set.")
+                }
+            }
+            c.reps()?.let{Text("Reps: $it")};c.weightKg()?.let{Text("Weight: ${fmt(it)} kg")};c.seconds()?.let{Text("Timer: $it seconds")}
+            if(logAction&&problem==null){Row(verticalAlignment=Alignment.CenterVertically){Checkbox(done,{done=it});Text("Mark this set completed")};Text("Confirm only sets you actually performed. Existing completed sets are protected.") }
+            TextButton({commandText=c.transcript();vm.voicePreview=null;typed=true}){Text("Edit command")}
+        }},confirmButton={Button(onClick={vm.executeVoice(c,done)},enabled=problem==null&&c.action()!=VoiceCommand.Action.UNKNOWN&&!vm.busy){Text("Apply")}},dismissButton={TextButton(onClick={vm.voicePreview=null}){Text("Cancel")}})
     }
 }
 
@@ -615,6 +633,11 @@ private fun inputWeight(w:String,lbs:Boolean):Double?=w.trim().takeIf{it.isNotEm
             SettingToggle("Dark theme",vm.dark,vm::updateDark);SettingToggle("Pounds (lb) display",vm.pounds,vm::updatePounds);SettingToggle("Start rest after completed set",vm.autoRest,vm::updateAutoRest)
             Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(rest,{rest=it},Modifier.weight(1f),label={Text("Default rest (seconds)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number));TextButton({val n=rest.toIntOrNull();if(n!=null&&n in 15..3600)vm.configureRest(n) else vm.message="Use 15–3600 seconds"}){Text("Save")}}
             OutlinedButton(notification,Modifier.fillMaxWidth()){Text("Enable timer notifications")}
+        }}
+        item{Panel{
+            SectionTitle("Voice input")
+            SettingToggle("Use system voice",vm.preferSystemVoice,vm::useSystemVoice)
+            Text("System voice may send audio over the internet. Turn this off to try on-device English recognition first. You can always type a command.",style=MaterialTheme.typography.bodySmall)
         }}
         item{Panel{SectionTitle("Exercise library");Text("${vm.catalog.size} exercises available");Button({custom=true},Modifier.fillMaxWidth()){Text("Create custom exercise")};vm.custom.forEach{Text("${it.name} • ${it.muscle}")}}}
         item{Panel{

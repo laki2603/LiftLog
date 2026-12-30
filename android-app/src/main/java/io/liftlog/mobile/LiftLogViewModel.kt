@@ -120,6 +120,12 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     var message by mutableStateOf<String?>(null)
     var busy by mutableStateOf(true);private set
     var voicePreview by mutableStateOf<VoiceCommand?>(null)
+    var voicePlan by mutableStateOf<SetCommandExecutor.Plan?>(null);private set
+    var voiceProblem by mutableStateOf<String?>(null);private set
+    private var voiceBase:Workout?=null
+    private var voiceTarget:String?=null
+    var preferSystemVoice by mutableStateOf(prefs.getBoolean("prefer_system_voice",false));private set
+    fun useSystemVoice(value:Boolean){preferSystemVoice=value;prefs.edit().putBoolean("prefer_system_voice",value).apply()}
     var listening by mutableStateOf(false)
     var timer by mutableStateOf(timerStore.load());private set
     var dark by mutableStateOf(prefs.getBoolean("dark",true));private set
@@ -289,12 +295,28 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
     fun updateAutoRest(value:Boolean){autoRest=value;prefs.edit().putBoolean("autoRest",value).apply();preferencesChanged()}
     fun updateDark(value:Boolean){dark=value;prefs.edit().putBoolean("dark",value).apply();preferencesChanged()}
     fun updatePounds(value:Boolean){pounds=value;prefs.edit().putBoolean("pounds",value).apply();preferencesChanged()}
+    private fun voiceWorkout():Workout?=if(active?.finished()==true)draft else active?:draft
+    private fun voiceExercise(w:Workout?):String?=if(w?.id()==activeId)selectedExerciseId else w?.exercises()?.lastOrNull()?.id()
+    private fun isWorkoutCommand(c:VoiceCommand)=c.action() in listOf(VoiceCommand.Action.START,VoiceCommand.Action.ADD_EXERCISE,VoiceCommand.Action.RECORD_SET,VoiceCommand.Action.ADD_SET,VoiceCommand.Action.FINISH)
     fun parseVoice(s:String){
         listening=false
-        val combined=ExerciseCatalog {catalog}
-        voicePreview=RuleBasedVoiceParser(combined).parse(s)
+        val base=voiceWorkout()
+        // Include custom exercises entered manually in the active session, not just the global catalog.
+        val combined=ExerciseCatalog {catalog+base?.exercises().orEmpty().map{ExerciseCatalog.Entry(it.muscle(),it.name(),listOf(it.name().lowercase()))}}
+        val c=RuleBasedVoiceParser(combined).parse(s)
+        voiceBase=base;voiceTarget=voiceExercise(base);voicePlan=null;voiceProblem=null
+        if(c.action()==VoiceCommand.Action.UNKNOWN)voiceProblem="Command not recognized. Edit the transcript or say ‘add exercise [name]’. No workout was changed."
+        else if(isWorkoutCommand(c)){
+            try{
+                if(active?.finished()==true&&c.action()!=VoiceCommand.Action.START)throw IllegalArgumentException("Open an active workout before voice logging")
+                voicePlan=setExecutor.prepare(base,voiceTarget,c)
+            }catch(e:Exception){voiceProblem=e.message?:"Could not resolve the command"}
+        }
+        voicePreview=c
     }
     fun executeVoice(c:VoiceCommand,completed:Boolean)=job{
+        require(voicePreview==c&&voiceProblem==null){"Review the command again before applying"}
+        val reviewed=voicePlan
         voicePreview=null
         val now=System.currentTimeMillis()
         when(c.action()){
@@ -309,16 +331,28 @@ class LiftLogViewModel(app:Application,dependencies:MobileDependencies):AndroidV
             VoiceCommand.Action.UNKNOWN->throw IllegalArgumentException("Command not recognized. Try a simpler phrase.")
             else->{
                 if(active?.finished()==true&&c.action()!=VoiceCommand.Action.START) throw IllegalStateException("Open an active workout before using voice logging")
-                val previous=if(active?.finished()==true)draft else active?:draft
-                val target=if(previous?.id()==activeId)selectedExerciseId else previous?.exercises()?.lastOrNull()?.id()
-                val next=setExecutor.execute(previous,target,c,completed)
+                val previous=voiceWorkout()
+                val target=voiceExercise(previous)
+                require(previous==voiceBase&&target==voiceTarget&&reviewed!=null&&setExecutor.prepare(previous,target,c)==reviewed){"Workout changed. Review the command again; nothing was overwritten."}
+                val next=setExecutor.execute(previous,target,c,completed,defaultRest)
                 persist(next)
-                if(c.action()==VoiceCommand.Action.ADD_EXERCISE)selectedExerciseId=next.exercises().last().id()
+                selectedExerciseId=when(reviewed.action()){
+                    VoiceCommand.Action.ADD_EXERCISE->next.exercises().last().id()
+                    VoiceCommand.Action.START->null
+                    else->reviewed.exerciseId()?:target
+                }
                 if(completed&&next.completedSets()>(previous?.completedSets()?:0)&&autoRest)updateTimer(RestTimer.ready((next.exercises().firstOrNull{it.id()==selectedExerciseId}?.restSeconds()?:defaultRest).toLong()).start(now))
                 if(next.finished()){updateTimer(timer.reset());tab="History"}else tab="Workout"
             }
         }
-        message="Command applied"
+        message=reviewed?.let{p->when(p.action()){
+            VoiceCommand.Action.ADD_EXERCISE->"Added ${p.exerciseName()} to ${p.workoutTitle()}"
+            VoiceCommand.Action.RECORD_SET->"Saved ${p.exerciseName()} · set ${p.setNumber()}"
+            VoiceCommand.Action.ADD_SET->"Added set ${p.setNumber()} to ${p.exerciseName()}"
+            VoiceCommand.Action.START->"Started ${p.workoutTitle()}"
+            VoiceCommand.Action.FINISH->"Workout finished"
+            else->"Command applied"
+        }}?:"Command applied"
     }
     fun summary():WorkoutSummary{
         val z=ZoneId.systemDefault();val end=LocalDate.now(z).plusDays(1).atStartOfDay(z).toInstant().toEpochMilli()

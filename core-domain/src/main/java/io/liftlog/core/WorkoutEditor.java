@@ -53,11 +53,12 @@ public final class WorkoutEditor {
     public Workout removeExercise(Workout w,String eId) {
         return w.withExercises(w.exercises().stream().filter(e->!e.id().equals(eId)).collect(java.util.stream.Collectors.toList()),clock.epochMillis());
     }
-    public Workout addSet(Workout w,String eId) {
+    public Workout addSet(Workout w,String eId) { return addSet(w,eId,true); }
+    public Workout addSet(Workout w,String eId,boolean reusePreviousWeight) {
         return editExercise(w,eId,e->{
             var sets=new ArrayList<>(e.sets());
             var last=sets.isEmpty()?null:sets.get(sets.size()-1);
-            sets.add(WorkoutSet.planned(sets.size()+1,last==null?null:(last.actualReps()!=null?last.actualReps():last.targetReps()),last==null?null:last.weightKg(),"TEMPLATE"));
+            sets.add(WorkoutSet.planned(sets.size()+1,last==null?null:(last.actualReps()!=null?last.actualReps():last.targetReps()),last==null||!reusePreviousWeight?null:last.weightKg(),reusePreviousWeight?"TEMPLATE":"VOICE"));
             return e.withSets(sets);
         });
     }

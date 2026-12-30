@@ -1,6 +1,6 @@
 # LiftLog — offline-first workout tracker
 
-LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.1.0 adds portable backups and automatic personal release signing after one-time key setup. Real-phone restore acceptance and signing setup remain to be completed.
+LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin/Jetpack Compose UI and optional Java 25/Spring Boot cloud backend. The source builds a debug APK and a runnable backend JAR using GitHub Actions. Version 2.1.1 fixes voice targeting, protects saved sets, supports named and custom exercise additions, and improves speech-language recovery. Version 2.1.0 adds portable backups and permanent personal release signing. Real-phone acceptance remains to be completed.
 
 ## Quick start
 
@@ -10,7 +10,7 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 4. Start using the app offline. You do not need a server, AI key, Google Play developer account or extra subscription.
 5. For daily use, configure the permanent personal signing key once and download only the **LiftLog-signed-personal-APK** artifact (contains LiftLog.apk). Debug builds are for testing, not seamless updates. See [installation and release guide](docs/INSTALL.md).
 
-**Build status:** 71 local Java domain assertions passed for 2.1.0. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
+**Build status:** 119 local Java domain assertions passed for 2.1.1. [Android CI](https://github.com/laki2603/LiftLog/actions/workflows/android-ci.yml) builds and tests the APK and [backend CI](https://github.com/laki2603/LiftLog/actions/workflows/backend-ci.yml) tests the server. Check the latest run before installing. Real-device acceptance and live AI sign-in/inference have not been verified.
 
 ## Features in the source
 
@@ -18,7 +18,7 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 |---|---|
 | Logging | Per-session exercises, independent weight/reps per set, planned vs completed, auto date/time, edit history, set types, RIR, notes, safe Back / leave-draft / discard-empty flow |
 | Assisted input | Preset routines, custom exercises, previous set defaults, repeat workout, save routine |
-| Voice | Android speech recognition, English command parser, typed fallback, preview and confirmation; on-device recognition preferred when available; single-flight lifecycle, one busy retry, explicit system-voice fallback |
+| Voice | Android speech recognition, conservative English parser, named/custom exercise additions, resolved workout/exercise/set preview, protected sets, editable transcript, bounded busy/language retries, explicit system-voice fallback with remembered preference |
 | Timers | Workout elapsed clock; customizable rest timer, pause/resume/reset/extend, restore state, auto rest, notification alarm |
 | History | Search sessions by workout or exercise, edit, repeat, delete |
 | Progress | Per-exercise top load, estimated 1RM (limited cases), muscle sets, volume, duration, session trends, equal-length period comparisons, calendar-week volume, non-warm-up muscle distribution, recorded RIR, matched-rep trends and cautious flat-load observations, body weight/waist |
@@ -38,7 +38,11 @@ LiftLog is an Android personal workout tracker with a shared Java domain, Kotlin
 
 Example: `chest day bench press 15 reps 3 set 1set 20kg` creates a three-set plan, target 15 reps, first weight 20 kg, no completed sets unless you explicitly mark complete. Then `first set complete 20 kg 15 reps`, `second set 25 kg 12 reps completed`, `start two-minute break`, `add 30 seconds`, `finish workout`.
 
-English recognition depends on device service availability. If on-device speech is unavailable, the platform recognition service may use internet/audio processing according to that service's policy. The microphone is only active after a tap; typed commands work without speech. Error 8 (busy) gets a single delayed retry after releasing the recognizer; if speech still fails, choose the system speech activity with an explicit network/audio disclosure or type the command. Device speech service availability still needs on-phone testing.
+**Voice safety and recovery (2.1.1):**
+- `add a workout called dumbbell press` (including common “had” transcription) or `add exercise dumbbell press` adds a separate exercise to the active workout. `start workout called chest day` starts a new session only when no unfinished session exists.
+- `dumbbell press 20 kg` creates the named exercise if absent; another `dumbbell press 25 kg` selects its next empty set. It never falls back to the currently selected Bench Press. An unknown exercise name requires an explicit add command or editing the transcript. Known aliases include “dumble press”, “db press” and distinct incline/shoulder presses.
+- An implicit set command skips completed and populated draft sets. If no empty set remains, say `add set` or specify a numbered **draft** set to edit. Completed sets can only be corrected manually. Preview displays the actual workout, exercise, set, and existing draft values before Apply; stale previews are rejected.
+- On-device recognition tries Indian English first; errors 12/13 (language unsupported/unavailable) trigger one delayed US English retry. Error 8 gets one busy retry. If unavailable, tap **Try system voice**; the explicit consent dialog offers to remember this preference so subsequent taps use system voice directly. Change it in **Settings → Voice input → Use system voice**. System voice may transmit audio over the internet; typed commands remain available offline. Speech accuracy and fallback on a physical phone still need testing.
 
 ## AI without additional billing
 
@@ -147,6 +151,8 @@ Check provider eligibility, pricing and quota yourself. The request counter rese
 - After uninstall, Android may revoke permission/ownership of shared files even though files remain. No unrestricted filesystem scan is used. Select the old file or grant its folder once using Android Files if automatic discovery fails. Cloud-based Android system backup is not enabled. No guarantee of recovery after hardware loss unless you separately copy the backup to a trusted location.
 
 ## Changes in v2
+
+- 2.1.1: no silent exercise/set overwrites; resolved command preview with editable transcript, explicit named additions, dumbbell aliases, voice language fallback and remembered system option. No database schema or signing-key change.
 
 - 2.0.0: advanced analytics and optional ChatGPT plan account connection, provider selection, named `LiftLog.apk`.
 - 2.1.0: full portable backups, local automatic generations, first-launch detection and restore, explicit file and folder browsing, permanent release signing gate. No database schema change.

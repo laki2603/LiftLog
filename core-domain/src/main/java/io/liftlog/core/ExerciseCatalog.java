@@ -13,7 +13,8 @@ public interface ExerciseCatalog {
     static ExerciseCatalog standard() {
         return ()->java.util.Arrays.asList(
             new Entry("Chest","Bench Press",java.util.Arrays.asList("bench press","flat bench","barbell bench")),
-            new Entry("Chest","Incline Dumbbell Press",java.util.Arrays.asList("incline dumbbell press","incline press")),
+            new Entry("Chest","Dumbbell Press",java.util.Arrays.asList("dumbbell press","flat dumbbell press","flat db press","db press","dumbbell bench press","flat dumbbell bench press")),
+            new Entry("Chest","Incline Dumbbell Press",java.util.Arrays.asList("incline dumbbell press","incline db press","incline dumbbell bench press","incline press")),
             new Entry("Chest","Cable Fly",java.util.Arrays.asList("cable fly","cable crossover","chest fly")),
             new Entry("Chest","Push-up",java.util.Arrays.asList("push up","push ups","pushup")),
             new Entry("Back","Lat Pulldown",java.util.Arrays.asList("lat pulldown","lat pull down")),
@@ -28,7 +29,7 @@ public interface ExerciseCatalog {
             new Entry("Legs","Leg Extension",java.util.Arrays.asList("leg extension")),
             new Entry("Legs","Romanian Deadlift",java.util.Arrays.asList("romanian deadlift","rdl")),
             new Entry("Legs","Calf Raise",java.util.Arrays.asList("calf raise","calf raises")),
-            new Entry("Shoulders","Overhead Press",java.util.Arrays.asList("overhead press","ohp","shoulder press")),
+            new Entry("Shoulders","Overhead Press",java.util.Arrays.asList("overhead press","ohp","shoulder press","dumbbell shoulder press","dumbbell overhead press")),
             new Entry("Shoulders","Lateral Raise",java.util.Arrays.asList("lateral raise","side raise")),
             new Entry("Shoulders","Rear Delt Fly",java.util.Arrays.asList("rear delt fly","reverse fly")),
             new Entry("Biceps","Dumbbell Curl",java.util.Arrays.asList("dumbbell curl","bicep curl","biceps curl")),
